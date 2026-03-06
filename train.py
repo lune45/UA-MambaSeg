@@ -1,0 +1,406 @@
+"""
+Unified training script for UA-MambaSeg and all baselines.
+
+Supported models (--model):
+    ua_mambaseg     : Full UA-MambaSeg (default)
+    unet_fullsup    : U-Net with full supervision (upper bound)
+    unet_parce      : U-Net with partial CE on scribble (lower bound)
+    vmamba_fullsup  : Single-branch VMamba U-Net with full supervision
+
+Ablation experiments (--ablation):
+    full / abl_1 / abl_2 / abl_3 / abl_4 / abl_5
+    same_scan / no_uem / no_alp / no_rampup / single_branch
+
+Usage:
+    python train.py --config configs/word.yaml
+    python train.py --config configs/word.yaml --model unet_fullsup
+    python train.py --config configs/word.yaml --ablation abl_1
+"""
+
+import os
+import argparse
+import random
+import time
+
+import numpy as np
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+from torch.utils.data import DataLoader
+from torch.optim import AdamW
+from torch.optim.lr_scheduler import CosineAnnealingLR, LinearLR, SequentialLR
+import yaml
+from tqdm import tqdm
+
+from models.ua_mambaseg import UAMambaSeg
+from models.baselines.unet import UNet
+from data.dataset import WORDDataset, ACDCDataset
+from data.augmentation import get_train_transforms, get_val_transforms
+from losses.total_loss import TotalLoss
+from losses.partial_ce import PartialCrossEntropyLoss
+from utils.metrics import compute_dice
+from utils.logger import TBLogger
+
+
+ABLATION_ALIASES = {
+    'same_scan': 'abl_1',
+    'no_uem': 'abl_2',
+    'no_alp': 'abl_3',
+    'no_rampup': 'abl_4',
+    'single_branch': 'abl_5',
+    'none': 'full',
+}
+
+
+def set_seed(seed: int):
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    torch.cuda.manual_seed_all(seed)
+    torch.backends.cudnn.deterministic = True
+    torch.backends.cudnn.benchmark = False
+
+
+def load_config(path: str) -> dict:
+    with open(path, 'r') as f:
+        return yaml.safe_load(f)
+
+
+def load_ablation_config(ablation_path: str, ablation_name: str) -> dict:
+    name = ABLATION_ALIASES.get(ablation_name, ablation_name)
+    with open(ablation_path, 'r') as f:
+        abl_cfg = yaml.safe_load(f)
+    return abl_cfg['ablation'].get(name, {})
+
+
+def build_model(cfg: dict, model_name: str, abl_cfg: dict = None):
+    """Build model by name.
+
+    Returns:
+        (model, supervision_mode) where supervision_mode is 'full' or 'scribble'.
+    """
+    mc = cfg['model']
+    channels = mc['encoder_channels']
+    nc = mc['num_classes']
+
+    if model_name == 'unet_fullsup':
+        return UNet(in_channels=1, num_classes=nc, channels=channels), 'full'
+
+    if model_name == 'unet_parce':
+        return UNet(in_channels=1, num_classes=nc, channels=channels), 'scribble'
+
+    if model_name == 'vmamba_fullsup':
+        model = UAMambaSeg(
+            in_channels=1, num_classes=nc, encoder_channels=channels,
+            drop_rate=mc.get('drop_rate', 0.1),
+            dual_branch=False, use_uem=False, use_alp=False,
+        )
+        return model, 'full'
+
+    # Default: ua_mambaseg
+    kwargs = dict(
+        in_channels=1, num_classes=nc, encoder_channels=channels,
+        drop_rate=mc.get('drop_rate', 0.1),
+        affinity_temperature=cfg['loss'].get('affinity_temperature', 0.1),
+        ignore_index=cfg['data'].get('ignore_index', 255),
+    )
+    if abl_cfg:
+        kwargs['diverse_scan'] = abl_cfg.get('diverse_scan', True)
+        kwargs['use_uem'] = abl_cfg.get('use_uem', True)
+        kwargs['use_alp'] = abl_cfg.get('use_alp', True)
+        kwargs['dual_branch'] = abl_cfg.get('dual_branch', True)
+
+    return UAMambaSeg(**kwargs), 'scribble'
+
+
+def build_datasets(cfg: dict):
+    data_cfg = cfg['data']
+    model_cfg = cfg['model']
+
+    train_tf = get_train_transforms({
+        'input_size': model_cfg.get('input_size', [256, 256]),
+        'augmentation': cfg.get('augmentation', {}),
+    })
+    val_tf = get_val_transforms({
+        'input_size': model_cfg.get('input_size', [256, 256]),
+        'augmentation': cfg.get('augmentation', {}),
+    })
+
+    if data_cfg['dataset'] == 'WORD':
+        kw = dict(
+            data_root=data_cfg['data_root'],
+            num_classes=model_cfg['num_classes'],
+            ignore_index=data_cfg.get('ignore_index', 255),
+            train_ratio=data_cfg.get('train_split', 0.7),
+            val_ratio=data_cfg.get('val_split', 0.1),
+        )
+        train_ds = WORDDataset(split='train', transform=train_tf, **kw)
+        val_ds = WORDDataset(split='val', transform=val_tf, **kw)
+    elif data_cfg['dataset'] == 'ACDC':
+        kw = dict(
+            data_root=data_cfg['data_root'],
+            num_classes=model_cfg['num_classes'],
+            ignore_index=data_cfg.get('ignore_index', 255),
+        )
+        train_ds = ACDCDataset(split='train', transform=train_tf, **kw)
+        val_ds = ACDCDataset(split='val', transform=val_tf, **kw)
+    else:
+        raise ValueError(f"Unknown dataset: {data_cfg['dataset']}")
+
+    return train_ds, val_ds
+
+
+def build_optimizer_scheduler(model, cfg):
+    tc = cfg['training']
+    optimizer = AdamW(model.parameters(), lr=tc['lr'], weight_decay=tc['weight_decay'])
+
+    warmup = tc.get('warmup_epochs', 10)
+    total = tc['total_epochs']
+
+    sched = SequentialLR(
+        optimizer,
+        schedulers=[
+            LinearLR(optimizer, start_factor=0.01, end_factor=1.0, total_iters=warmup),
+            CosineAnnealingLR(optimizer, T_max=total - warmup, eta_min=1e-6),
+        ],
+        milestones=[warmup],
+    )
+    return optimizer, sched
+
+
+def validate(model, loader, num_classes, device):
+    model.eval()
+    dice_sum, count = 0.0, 0
+    with torch.no_grad():
+        for batch in loader:
+            images = batch['image'].to(device)
+            labels = batch['label']
+
+            pred = model.inference(images).cpu().numpy()
+            labels = labels.numpy()
+
+            for b in range(pred.shape[0]):
+                dices = []
+                for c in range(1, num_classes):
+                    tc = (labels[b] == c)
+                    if tc.sum() > 0:
+                        pc = (pred[b] == c)
+                        dices.append(2.0 * (pc & tc).sum() / (pc.sum() + tc.sum() + 1e-8))
+                if dices:
+                    dice_sum += np.mean(dices)
+                    count += 1
+    return dice_sum / max(count, 1)
+
+
+def train_one_epoch_scribble(model, loader, criterion, optimizer, epoch, device,
+                             logger, global_step):
+    """Train with scribble supervision (UA-MambaSeg / U-Net partial CE)."""
+    model.train()
+    total_loss = 0.0
+    loss_comp = {}
+
+    pbar = tqdm(loader, desc=f'Epoch {epoch}', leave=False)
+    for batch in pbar:
+        images = batch['image'].to(device)
+        scribble = batch['scribble'].to(device)
+
+        output = model(images, scribble=scribble)
+        loss, ld = criterion(output, scribble, epoch)
+
+        optimizer.zero_grad()
+        loss.backward()
+        torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+        optimizer.step()
+
+        total_loss += loss.item()
+        for k, v in ld.items():
+            loss_comp[k] = loss_comp.get(k, 0.0) + v
+        pbar.set_postfix(loss=f'{loss.item():.4f}')
+        logger.log_loss(ld, global_step, prefix='train')
+        global_step += 1
+
+    n = len(loader)
+    return total_loss / max(n, 1), {k: v / max(n, 1) for k, v in loss_comp.items()}, global_step
+
+
+def train_one_epoch_fullsup(model, loader, ce_loss, optimizer, epoch, device,
+                            logger, global_step):
+    """Train with full supervision (standard CE on all pixels)."""
+    model.train()
+    total_loss = 0.0
+
+    pbar = tqdm(loader, desc=f'Epoch {epoch}', leave=False)
+    for batch in pbar:
+        images = batch['image'].to(device)
+        labels = batch['label'].to(device)
+
+        output = model(images)
+        pred = output['pred_h']
+        loss = ce_loss(pred, labels)
+
+        optimizer.zero_grad()
+        loss.backward()
+        torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+        optimizer.step()
+
+        total_loss += loss.item()
+        pbar.set_postfix(loss=f'{loss.item():.4f}')
+        logger.log_scalar('train/L_ce', loss.item(), global_step)
+        global_step += 1
+
+    n = len(loader)
+    return total_loss / max(n, 1), {'L_ce': total_loss / max(n, 1)}, global_step
+
+
+def main():
+    parser = argparse.ArgumentParser(description='Train UA-MambaSeg / baselines')
+    parser.add_argument('--config', type=str, required=True)
+    parser.add_argument('--model', type=str, default='ua_mambaseg',
+                        choices=['ua_mambaseg', 'unet_fullsup', 'unet_parce', 'vmamba_fullsup'])
+    parser.add_argument('--ablation', type=str, default=None,
+                        help='Ablation name: full/abl_1-5 or same_scan/no_uem/no_alp/no_rampup/single_branch')
+    parser.add_argument('--seed', type=int, default=42)
+    parser.add_argument('--suffix', type=str, default='')
+    parser.add_argument('--resume', type=str, default=None)
+    parser.add_argument('--gpu', type=int, default=0)
+    args = parser.parse_args()
+
+    if args.gpu >= 0:
+        os.environ['CUDA_VISIBLE_DEVICES'] = str(args.gpu)
+
+    cfg = load_config(args.config)
+    set_seed(args.seed)
+
+    abl_cfg = None
+    if args.ablation and args.ablation != 'none':
+        abl_path = os.path.join(os.path.dirname(args.config), 'ablation.yaml')
+        abl_cfg = load_ablation_config(abl_path, args.ablation)
+        print(f"Ablation [{args.ablation}]: {abl_cfg}")
+
+    device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+    print(f"Device: {device}")
+
+    model, sup_mode = build_model(cfg, args.model, abl_cfg)
+    model = model.to(device)
+    n_params = sum(p.numel() for p in model.parameters()) / 1e6
+    print(f"Model: {args.model} | Params: {n_params:.2f}M | Supervision: {sup_mode}")
+
+    # Build datasets
+    train_ds, val_ds = build_datasets(cfg)
+    print(f"Train: {len(train_ds)} samples | Val: {len(val_ds)} samples")
+
+    tc = cfg['training']
+    train_loader = DataLoader(
+        train_ds, batch_size=tc['batch_size'], shuffle=True,
+        num_workers=tc.get('num_workers', 4), pin_memory=tc.get('pin_memory', True),
+        drop_last=True,
+    )
+    val_loader = DataLoader(
+        val_ds, batch_size=tc['batch_size'], shuffle=False,
+        num_workers=tc.get('num_workers', 4), pin_memory=True,
+    )
+
+    # Loss
+    if sup_mode == 'full':
+        ce_loss = nn.CrossEntropyLoss().to(device)
+        criterion = None
+    else:
+        ce_loss = None
+        loss_cfg = cfg['loss'].copy()
+        if abl_cfg and 'rampup_epochs' in abl_cfg:
+            loss_cfg['rampup_epochs'] = abl_cfg['rampup_epochs']
+        criterion = TotalLoss(
+            num_classes=cfg['model']['num_classes'],
+            ignore_index=cfg['data'].get('ignore_index', 255),
+            lambda_pseudo_max=loss_cfg.get('lambda_pseudo_max', 0.5),
+            lambda_consist=loss_cfg.get('lambda_consist', 0.5),
+            rampup_epochs=loss_cfg.get('rampup_epochs', 50),
+            confidence_threshold=loss_cfg.get('confidence_threshold', 0.8),
+        )
+
+    optimizer, scheduler = build_optimizer_scheduler(model, cfg)
+
+    # Experiment directory
+    exp_name = args.model
+    if args.ablation and args.ablation != 'none':
+        exp_name = f"ablation_{args.ablation}"
+    exp_name += args.suffix
+
+    dataset_name = cfg['data']['dataset'].lower()
+    ckpt_dir = os.path.join('experiments', dataset_name, exp_name, 'checkpoints')
+    log_dir = os.path.join('experiments', dataset_name, exp_name, 'logs')
+    os.makedirs(ckpt_dir, exist_ok=True)
+    logger = TBLogger(log_dir)
+
+    # Resume
+    start_epoch, best_dice, global_step = 0, 0.0, 0
+    if args.resume and os.path.exists(args.resume):
+        ckpt = torch.load(args.resume, map_location=device)
+        model.load_state_dict(ckpt['model_state_dict'])
+        optimizer.load_state_dict(ckpt['optimizer_state_dict'])
+        start_epoch = ckpt['epoch'] + 1
+        best_dice = ckpt.get('best_dice', 0.0)
+        global_step = ckpt.get('global_step', 0)
+        print(f"Resumed from epoch {start_epoch}, best Dice: {best_dice:.4f}")
+
+    total_epochs = tc['total_epochs']
+    save_every = cfg['checkpoint'].get('save_every', 10)
+    num_classes = cfg['model']['num_classes']
+
+    print(f"\n{'='*60}")
+    print(f"Training {exp_name} for {total_epochs} epochs")
+    print(f"{'='*60}\n")
+
+    for epoch in range(start_epoch, total_epochs):
+        t0 = time.time()
+
+        if sup_mode == 'full':
+            avg_loss, lc, global_step = train_one_epoch_fullsup(
+                model, train_loader, ce_loss, optimizer, epoch, device, logger, global_step)
+        else:
+            avg_loss, lc, global_step = train_one_epoch_scribble(
+                model, train_loader, criterion, optimizer, epoch, device, logger, global_step)
+
+        scheduler.step()
+        lr = optimizer.param_groups[0]['lr']
+        logger.log_lr(lr, epoch)
+
+        val_dice = validate(model, val_loader, num_classes, device)
+        logger.log_scalar('val/mean_dice', val_dice, epoch)
+
+        elapsed = time.time() - t0
+        lc_str = ' | '.join(f'{k}: {v:.4f}' for k, v in lc.items() if isinstance(v, float))
+        print(f"[{epoch+1}/{total_epochs}] Loss: {avg_loss:.4f} | {lc_str} | "
+              f"Dice: {val_dice:.4f} | LR: {lr:.2e} | {elapsed:.0f}s")
+
+        if val_dice > best_dice:
+            best_dice = val_dice
+            torch.save({
+                'epoch': epoch, 'model_state_dict': model.state_dict(),
+                'optimizer_state_dict': optimizer.state_dict(),
+                'best_dice': best_dice, 'global_step': global_step,
+                'config': cfg, 'model_name': args.model,
+            }, os.path.join(ckpt_dir, 'best_model.pth'))
+            print(f"  -> Best model (Dice: {best_dice:.4f})")
+
+        if (epoch + 1) % save_every == 0:
+            torch.save({
+                'epoch': epoch, 'model_state_dict': model.state_dict(),
+                'optimizer_state_dict': optimizer.state_dict(),
+                'best_dice': best_dice, 'global_step': global_step,
+                'config': cfg, 'model_name': args.model,
+            }, os.path.join(ckpt_dir, f'epoch_{epoch+1}.pth'))
+
+    torch.save({
+        'epoch': total_epochs - 1, 'model_state_dict': model.state_dict(),
+        'optimizer_state_dict': optimizer.state_dict(),
+        'best_dice': best_dice, 'global_step': global_step,
+        'config': cfg, 'model_name': args.model,
+    }, os.path.join(ckpt_dir, 'final_model.pth'))
+
+    logger.close()
+    print(f"\nDone. Best Dice: {best_dice:.4f} | Saved to: {ckpt_dir}")
+
+
+if __name__ == '__main__':
+    main()

@@ -1,0 +1,26 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments
+venv/
+env/
+.venv/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Model checkpoints and logs (optional - remove if you want to track them)
+*.pth
+*.ckpt
+logs/
+runs/
+wandb/
+
+# Data (optional - remove if you want to track sample data)
+*.npy
+*.npz

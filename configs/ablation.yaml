@@ -1,0 +1,48 @@
+ablation:
+  full:
+    description: "Complete UA-MambaSeg"
+    diverse_scan: true
+    use_uem: true
+    use_alp: true
+    rampup_epochs: 50
+    dual_branch: true
+
+  abl_1:
+    description: "Both branches use HV scan (no scan diversity)"
+    diverse_scan: false
+    use_uem: true
+    use_alp: true
+    rampup_epochs: 50
+    dual_branch: true
+
+  abl_2:
+    description: "Remove UEM, all pseudo-label weight = 1"
+    diverse_scan: true
+    use_uem: false
+    use_alp: true
+    rampup_epochs: 50
+    dual_branch: true
+
+  abl_3:
+    description: "Remove ALP, pseudo-label = avg model prediction"
+    diverse_scan: true
+    use_uem: true
+    use_alp: false
+    rampup_epochs: 50
+    dual_branch: true
+
+  abl_4:
+    description: "No rampup, use pseudo-label from epoch 0"
+    diverse_scan: true
+    use_uem: true
+    use_alp: true
+    rampup_epochs: 0
+    dual_branch: true
+
+  abl_5:
+    description: "Single branch (remove auxiliary branch)"
+    diverse_scan: true
+    use_uem: false
+    use_alp: false
+    rampup_epochs: 50
+    dual_branch: false

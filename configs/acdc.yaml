@@ -1,0 +1,45 @@
+model:
+  name: UA-MambaSeg
+  encoder_channels: [64, 128, 256, 512]
+  num_classes: 4           # background + LV + RV + MYO
+  drop_rate: 0.1
+  input_size: [256, 256]
+
+training:
+  seed: 42
+  optimizer: AdamW
+  lr: 1.0e-4
+  weight_decay: 1.0e-4
+  scheduler: CosineAnnealingLR
+  warmup_epochs: 10
+  total_epochs: 200
+  batch_size: 16
+  num_workers: 4
+  pin_memory: true
+
+loss:
+  lambda_pseudo_max: 0.5
+  lambda_consist: 0.5
+  rampup_epochs: 50
+  confidence_threshold: 0.8
+  affinity_temperature: 0.1
+
+augmentation:
+  random_flip: true
+  random_rotation: [-15, 15]
+  random_scale: [0.8, 1.2]
+  elastic_deform: true
+  normalize: true          # per-volume z-score
+
+data:
+  dataset: ACDC
+  data_root: ./data/ACDC
+  train_split: 70
+  val_split: 10
+  test_split: 20
+  ignore_index: 255
+
+checkpoint:
+  save_dir: ./checkpoints/acdc
+  save_every: 10
+  log_dir: ./logs/acdc
