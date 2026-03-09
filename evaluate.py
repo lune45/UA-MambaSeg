@@ -19,9 +19,10 @@ import pandas as pd
 
 from models.ua_mambaseg import UAMambaSeg
 from models.baselines.unet import UNet
-from data.dataset import WORDDataset, ACDCDataset
+from data.dataset import WORDDataset, WORDDatasetH5, ACDCDataset
 from data.augmentation import get_val_transforms
-from utils.metrics import compute_dice, compute_hd95, compute_asd, count_parameters, measure_fps
+from utils.metrics import (compute_dice, compute_hd95, compute_asd,
+                            count_parameters, measure_fps, compute_flops)
 from utils.visualize import visualize_segmentation
 
 
@@ -71,20 +72,31 @@ def build_model_for_eval(cfg, model_name='ua_mambaseg', ablation_cfg=None):
 def build_test_dataset(cfg):
     dc = cfg['data']
     mc = cfg['model']
+    input_size = mc.get('input_size', [256, 256])
     tf = get_val_transforms({
-        'input_size': mc.get('input_size', [256, 256]),
+        'input_size': input_size,
         'augmentation': cfg.get('augmentation', {}),
     })
     if dc['dataset'] == 'WORD':
+        dr = dc['data_root']
+        h5_dir = os.path.join(dr, 'processed_h5', 'val')
+        if os.path.isdir(h5_dir):
+            return WORDDatasetH5(
+                data_root=dr, split='val',
+                num_classes=mc['num_classes'], transform=tf,
+                ignore_index=dc.get('ignore_index', 255),
+            )
         return WORDDataset(
-            data_root=dc['data_root'], split='test', num_classes=mc['num_classes'],
-            transform=tf, ignore_index=dc.get('ignore_index', 255),
-            train_ratio=dc.get('train_split', 0.7), val_ratio=dc.get('val_split', 0.1),
+            data_root=dr, split='val',
+            num_classes=mc['num_classes'], transform=tf,
+            ignore_index=dc.get('ignore_index', 255),
+            crop_size=tuple(input_size),
         )
     elif dc['dataset'] == 'ACDC':
         return ACDCDataset(
-            data_root=dc['data_root'], split='test', num_classes=mc['num_classes'],
-            transform=tf, ignore_index=dc.get('ignore_index', 255),
+            data_root=dc['data_root'], split='test',
+            num_classes=mc['num_classes'], transform=tf,
+            ignore_index=dc.get('ignore_index', 255),
         )
     raise ValueError(f"Unknown dataset: {dc['dataset']}")
 
@@ -150,6 +162,7 @@ def export_latex_table(all_results: dict, output_dir: str, class_names: list):
         row = {'Method': method}
         info = res.get('model_info', {})
         row['Params(M)'] = f"{info.get('params_M', 0):.2f}"
+        row['FLOPs(G)'] = f"{info.get('flops_G', 0):.2f}"
         row['FPS'] = f"{info.get('fps', 0):.1f}"
 
         for c_name in class_names[1:]:
@@ -178,7 +191,7 @@ def export_latex_table(all_results: dict, output_dir: str, class_names: list):
     latex_lines.append(r'\label{tab:main_results}')
     latex_lines.append(r'\resizebox{\textwidth}{!}{')
 
-    header_cols = ['Method', 'Params(M)', 'Mean Dice(\\%)', 'Mean HD95', 'Mean ASD', 'FPS']
+    header_cols = ['Method', 'Params(M)', 'FLOPs(G)', 'Mean Dice(\\%)', 'Mean HD95', 'Mean ASD', 'FPS']
     latex_lines.append(r'\begin{tabular}{l' + 'c' * (len(header_cols) - 1) + '}')
     latex_lines.append(r'\toprule')
     latex_lines.append(' & '.join(header_cols) + r' \\')
@@ -186,7 +199,7 @@ def export_latex_table(all_results: dict, output_dir: str, class_names: list):
 
     for _, row in df.iterrows():
         vals = [
-            row['Method'], row['Params(M)'],
+            row['Method'], row['Params(M)'], row['FLOPs(G)'],
             row['Mean_Dice'], row['Mean_HD95'], row['Mean_ASD'], row['FPS'],
         ]
         latex_lines.append(' & '.join(str(v) for v in vals) + r' \\')
@@ -274,7 +287,8 @@ def main():
     class_names = WORD_CLASS_NAMES if ds_name == 'WORD' else ACDC_CLASS_NAMES
 
     n_params = count_parameters(model)
-    print(f"Model: {model_name} | Params: {n_params:.2f}M")
+    flops = compute_flops(model, input_size=(1, 1, 256, 256), device=str(device))
+    print(f"Model: {model_name} | Params: {n_params:.2f}M | FLOPs: {flops:.2f}G")
 
     try:
         fps = measure_fps(model, input_size=(1, 1, 256, 256), device=str(device))
@@ -288,7 +302,7 @@ def main():
                              num_workers=cfg['training'].get('num_workers', 4), pin_memory=True)
 
     results = evaluate(model, test_loader, nc, device, class_names)
-    results['model_info'] = {'params_M': n_params, 'fps': fps, 'checkpoint': args.checkpoint}
+    results['model_info'] = {'params_M': n_params, 'flops_G': flops, 'fps': fps, 'checkpoint': args.checkpoint}
 
     # Print
     print(f"\n{'='*60}")
@@ -310,7 +324,7 @@ def main():
     mh = f"{m['hd95']:.2f}" if not np.isinf(m['hd95']) else '-'
     ma = f"{m['asd']:.2f}" if not np.isinf(m['asd']) else '-'
     print(f"{'Mean':<20} {md:>8} {mh:>8} {ma:>8}")
-    print(f"\nParams: {n_params:.2f}M | FPS: {fps:.1f}")
+    print(f"\nParams: {n_params:.2f}M | FLOPs: {flops:.2f}G | FPS: {fps:.1f}")
 
     # Save
     os.makedirs(args.output_dir, exist_ok=True)

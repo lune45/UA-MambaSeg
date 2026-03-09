@@ -154,6 +154,21 @@ def count_parameters(model) -> float:
     return sum(p.numel() for p in model.parameters() if p.requires_grad) / 1e6
 
 
+def compute_flops(model, input_size=(1, 1, 256, 256), device='cuda') -> float:
+    """Estimate FLOPs in GFLOPs using thop. Returns 0 if thop unavailable."""
+    import torch
+    try:
+        from thop import profile
+    except ImportError:
+        return 0.0
+    model.eval()
+    model = model.to(device)
+    x = torch.randn(*input_size, device=device)
+    with torch.no_grad():
+        flops, _ = profile(model, inputs=(x,), verbose=False)
+    return flops / 1e9
+
+
 def measure_fps(model, input_size=(1, 1, 256, 256), device='cuda',
                 warmup: int = 50, runs: int = 200) -> float:
     """Measure inference speed in frames per second.

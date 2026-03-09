@@ -13,18 +13,19 @@ echo "=== Running Ablation Studies on ${DATASET} ==="
 for ABL in "${ABLATIONS[@]}"; do
     echo ""
     echo ">>> Experiment: ${ABL}"
-    CUDA_VISIBLE_DEVICES=${GPU} python train.py \
+    python train.py \
         --config ${CONFIG} \
         --ablation ${ABL} \
         --seed 42 \
-        --suffix "_${ABL}"
+        --gpu ${GPU}
 
-    CKPT="checkpoints/${DATASET}_${ABL}/best_model.pth"
-    CUDA_VISIBLE_DEVICES=${GPU} python evaluate.py \
+    CKPT="experiments/${DATASET}/ablation_${ABL}/checkpoints/best_model.pth"
+    python evaluate.py \
         --config ${CONFIG} \
         --checkpoint ${CKPT} \
         --ablation ${ABL} \
-        --output_dir "results/${DATASET}_${ABL}"
+        --output_dir "results/${DATASET}/ablation" \
+        --gpu ${GPU}
     echo ">>> Done: ${ABL}"
 done
 
