@@ -34,10 +34,8 @@ augmentation:
 data:
   dataset: WORD
   data_root: ./data/WORD
-  train_split: 0.7
-  val_split: 0.1
-  test_split: 0.2
   ignore_index: 255
+  use_official_scribble: true
 
 checkpoint:
   save_dir: ./checkpoints/word

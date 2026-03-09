@@ -22,28 +22,28 @@ from .augmentation import Compose, get_train_transforms, get_val_transforms
 
 
 class WORDDataset(Dataset):
-    """WORD dataset: Whole-organ and ORgan tumor Dataset.
+    """WORD dataset: Whole abdomen ORgan segmentation Dataset.
 
     Loads 2D axial slices from 3D CT volumes. Full labels are used for
-    evaluation; scribble labels are used for training.
+    evaluation; scribble labels (official or generated) are used for training.
 
-    Directory layout expected:
+    Uses the official WORD directory layout:
         data_root/
-            imagesTr/   *.nii.gz
-            labelsTr/   *.nii.gz
-        or
-            train_vol_h5/  *.h5 (keys: 'image', 'label')
+            imagesTr/    *.nii.gz  (100 training volumes)
+            labelsTr/    *.nii.gz  (100 training labels)
+            scribblesTr/ *.nii.gz  (100 official scribble annotations)
+            imagesVal/   *.nii.gz  (20 validation volumes)
+            labelsVal/   *.nii.gz  (20 validation labels)
+            imagesTs/    *.nii.gz  (30 test volumes)
 
     Args:
         data_root: Path to dataset root.
         split: 'train', 'val', or 'test'.
-        num_classes: Number of segmentation classes.
+        num_classes: Number of segmentation classes (17 for WORD).
         transform: Augmentation pipeline (Compose).
         ignore_index: Label for unlabeled pixels in scribble.
-        generate_scribble_online: If True, generate scribble on the fly.
-        scribble_dir: Path to pre-generated scribble labels (optional).
-        train_ratio: Fraction of volumes for training.
-        val_ratio: Fraction of volumes for validation.
+        use_official_scribble: If True, load from scribblesTr/ (default).
+        crop_size: Target H, W for center-cropping each slice (None = no crop).
     """
 
     def __init__(
@@ -53,10 +53,9 @@ class WORDDataset(Dataset):
         num_classes: int = 17,
         transform: Compose = None,
         ignore_index: int = 255,
-        generate_scribble_online: bool = True,
-        scribble_dir: str = None,
-        train_ratio: float = 0.7,
-        val_ratio: float = 0.1,
+        use_official_scribble: bool = True,
+        crop_size: tuple = None,
+        **kwargs,
     ):
         super().__init__()
         self.data_root = data_root
@@ -64,102 +63,104 @@ class WORDDataset(Dataset):
         self.num_classes = num_classes
         self.transform = transform
         self.ignore_index = ignore_index
-        self.generate_scribble_online = generate_scribble_online
-        self.scribble_dir = scribble_dir
+        self.use_official_scribble = use_official_scribble
+        self.crop_size = crop_size
 
         self.slices = []
-        self._load_data(train_ratio, val_ratio)
+        self._load_data()
 
-    def _load_data(self, train_ratio: float, val_ratio: float):
-        """Discover and split volumes, then extract 2D slices."""
-        h5_dir = os.path.join(self.data_root, 'train_vol_h5')
-        nii_img_dir = os.path.join(self.data_root, 'imagesTr')
-
-        if os.path.isdir(h5_dir):
-            vol_files = sorted(glob.glob(os.path.join(h5_dir, '*.h5')))
-            self._load_from_h5(vol_files, train_ratio, val_ratio)
-        elif os.path.isdir(nii_img_dir):
-            img_files = sorted(glob.glob(os.path.join(nii_img_dir, '*.nii.gz')))
-            self._load_from_nifti(img_files, train_ratio, val_ratio)
-        else:
-            raise FileNotFoundError(
-                f"No data found in {self.data_root}. "
-                f"Expected 'train_vol_h5/' or 'imagesTr/' directory."
-            )
-
-    def _split_indices(self, n: int, train_ratio: float, val_ratio: float):
-        np.random.seed(42)
-        indices = np.random.permutation(n)
-        n_train = int(n * train_ratio)
-        n_val = int(n * val_ratio)
-
+    def _load_data(self):
+        """Load volumes using the official WORD train/val/test split."""
         if self.split == 'train':
-            return indices[:n_train]
+            img_dir = os.path.join(self.data_root, 'imagesTr')
+            lbl_dir = os.path.join(self.data_root, 'labelsTr')
+            scr_dir = os.path.join(self.data_root, 'scribblesTr')
         elif self.split == 'val':
-            return indices[n_train:n_train + n_val]
+            img_dir = os.path.join(self.data_root, 'imagesVal')
+            lbl_dir = os.path.join(self.data_root, 'labelsVal')
+            scr_dir = None
         else:
-            return indices[n_train + n_val:]
+            img_dir = os.path.join(self.data_root, 'imagesTs')
+            lbl_dir = None
+            scr_dir = None
 
-    def _load_from_h5(self, vol_files, train_ratio, val_ratio):
-        split_idx = self._split_indices(len(vol_files), train_ratio, val_ratio)
-        for idx in split_idx:
-            path = vol_files[idx]
-            with h5py.File(path, 'r') as f:
-                image = f['image'][:]   # [D, H, W]
-                label = f['label'][:]
-            scribble_vol = self._load_or_gen_scribble(path, label)
-            for d in range(image.shape[0]):
-                self.slices.append({
-                    'image': image[d].astype(np.float32),
-                    'label': label[d].astype(np.uint8),
-                    'scribble': scribble_vol[d].astype(np.uint8),
-                })
+        if not os.path.isdir(img_dir):
+            raise FileNotFoundError(f"Image directory not found: {img_dir}")
 
-    def _load_from_nifti(self, img_files, train_ratio, val_ratio):
-        split_idx = self._split_indices(len(img_files), train_ratio, val_ratio)
-        lbl_dir = os.path.join(self.data_root, 'labelsTr')
+        img_files = sorted(glob.glob(os.path.join(img_dir, '*.nii.gz')))
+        print(f"[WORDDataset] Loading {self.split}: {len(img_files)} volumes from {img_dir}")
 
-        for idx in split_idx:
-            img_path = img_files[idx]
+        for img_path in img_files:
             fname = os.path.basename(img_path)
-            lbl_path = os.path.join(lbl_dir, fname)
-
             image = nib.load(img_path).get_fdata().astype(np.float32)
-            label = nib.load(lbl_path).get_fdata().astype(np.uint8)
+
+            if lbl_dir is not None:
+                lbl_path = os.path.join(lbl_dir, fname)
+                if os.path.exists(lbl_path):
+                    label = nib.load(lbl_path).get_fdata().astype(np.uint8)
+                else:
+                    label = np.zeros_like(image, dtype=np.uint8)
+            else:
+                label = np.zeros_like(image, dtype=np.uint8)
 
             if image.ndim == 3:
                 image = np.transpose(image, (2, 0, 1))  # -> [D, H, W]
                 label = np.transpose(label, (2, 0, 1))
 
-            scribble_vol = self._load_or_gen_scribble(img_path, label)
+            scribble_vol = self._load_scribble(fname, label, scr_dir)
+
+            # Per-volume z-score normalization
+            mu, sigma = image.mean(), image.std() + 1e-8
+            image = (image - mu) / sigma
+
             for d in range(image.shape[0]):
+                sl_img = image[d]
+                sl_lbl = label[d]
+                sl_scr = scribble_vol[d]
+
+                if self.crop_size is not None:
+                    sl_img, sl_lbl, sl_scr = self._center_crop(
+                        sl_img, sl_lbl, sl_scr, self.crop_size)
+
                 self.slices.append({
-                    'image': image[d],
-                    'label': label[d],
-                    'scribble': scribble_vol[d],
+                    'image': sl_img.astype(np.float32),
+                    'label': sl_lbl.astype(np.uint8),
+                    'scribble': sl_scr.astype(np.uint8),
                 })
 
-    def _load_or_gen_scribble(self, vol_path, label_vol):
-        """Load pre-generated scribble or generate on-the-fly."""
-        if self.scribble_dir is not None:
-            base = os.path.splitext(os.path.basename(vol_path))[0]
-            base = base.replace('.nii', '')
-            scrib_path = os.path.join(self.scribble_dir, base + '_scribble.npy')
-            if os.path.exists(scrib_path):
-                return np.load(scrib_path)
+        print(f"[WORDDataset] {self.split}: {len(self.slices)} slices loaded")
 
-        if self.generate_scribble_online:
-            D = label_vol.shape[0]
-            scribble_vol = np.full_like(label_vol, self.ignore_index, dtype=np.uint8)
-            for d in range(D):
-                sl = label_vol[d]
-                if np.unique(sl).size > 1:
-                    scribble_vol[d] = generate_scribble(
-                        sl, self.num_classes, self.ignore_index
-                    )
-            return scribble_vol
+    def _load_scribble(self, fname, label_vol, scr_dir):
+        """Load official scribble or generate on-the-fly."""
+        if self.use_official_scribble and scr_dir is not None:
+            scr_path = os.path.join(scr_dir, fname)
+            if os.path.exists(scr_path):
+                scribble = nib.load(scr_path).get_fdata().astype(np.uint8)
+                if scribble.ndim == 3:
+                    scribble = np.transpose(scribble, (2, 0, 1))
+                return scribble
 
-        return np.full_like(label_vol, self.ignore_index, dtype=np.uint8)
+        D = label_vol.shape[0]
+        scribble_vol = np.full_like(label_vol, self.ignore_index, dtype=np.uint8)
+        for d in range(D):
+            sl = label_vol[d]
+            if np.unique(sl).size > 1:
+                scribble_vol[d] = generate_scribble(
+                    sl, self.num_classes, self.ignore_index
+                )
+        return scribble_vol
+
+    @staticmethod
+    def _center_crop(image, label, scribble, crop_size):
+        h, w = image.shape[-2:]
+        ch, cw = crop_size
+        y0 = max(0, (h - ch) // 2)
+        x0 = max(0, (w - cw) // 2)
+        return (
+            image[y0:y0+ch, x0:x0+cw],
+            label[y0:y0+ch, x0:x0+cw],
+            scribble[y0:y0+ch, x0:x0+cw],
+        )
 
     def __len__(self):
         return len(self.slices)
@@ -181,6 +182,54 @@ class WORDDataset(Dataset):
             'image': image,
             'label': label,
             'scribble': scribble,
+        }
+
+
+class WORDDatasetH5(Dataset):
+    """Memory-efficient WORD dataset using pre-processed h5 files.
+
+    Expects data_root/processed_h5/{split}/*.h5 with keys image/label/scribble.
+    Slices are loaded lazily from disk to avoid OOM on large datasets.
+    Run scripts/preprocess_word.py first to generate the h5 files.
+    """
+
+    def __init__(self, data_root, split='train', num_classes=17,
+                 transform=None, ignore_index=255, **kwargs):
+        super().__init__()
+        self.num_classes = num_classes
+        self.transform = transform
+        self.ignore_index = ignore_index
+        h5_dir = os.path.join(data_root, 'processed_h5', split)
+        if not os.path.isdir(h5_dir):
+            raise FileNotFoundError(
+                "Processed h5 not found: %s. "
+                "Run: python scripts/preprocess_word.py" % h5_dir)
+        self.index = []
+        h5_files = sorted(glob.glob(os.path.join(h5_dir, '*.h5')))
+        for hp in h5_files:
+            with h5py.File(hp, 'r') as f:
+                n = f['image'].shape[0]
+            for s in range(n):
+                self.index.append((hp, s))
+        print("[WORDDatasetH5] %s: %d vols, %d slices (lazy)" %
+              (split, len(h5_files), len(self.index)))
+
+    def __len__(self):
+        return len(self.index)
+
+    def __getitem__(self, idx):
+        hp, si = self.index[idx]
+        with h5py.File(hp, 'r') as f:
+            img = f['image'][si].astype(np.float32)
+            lbl = f['label'][si].astype(np.uint8)
+            scr = (f['scribble'][si].astype(np.uint8) if 'scribble' in f
+                   else np.full_like(lbl, self.ignore_index))
+        if self.transform is not None:
+            img, lbl, scr = self.transform(img, lbl, scr)
+        return {
+            'image': torch.from_numpy(img.astype(np.float32)).unsqueeze(0),
+            'label': torch.from_numpy(lbl.astype(np.int64)),
+            'scribble': torch.from_numpy(scr.astype(np.int64)),
         }
 
 
@@ -352,27 +401,36 @@ def build_dataset(config_path: str, split: str = 'train'):
 
     data_cfg = cfg['data']
     model_cfg = cfg['model']
+    input_size = model_cfg.get('input_size', [256, 256])
 
     if split == 'train':
         transform = get_train_transforms({
-            'input_size': model_cfg.get('input_size', [256, 256]),
+            'input_size': input_size,
             'augmentation': cfg.get('augmentation', {}),
         })
     else:
         transform = get_val_transforms({
-            'input_size': model_cfg.get('input_size', [256, 256]),
+            'input_size': input_size,
             'augmentation': cfg.get('augmentation', {}),
         })
 
     if data_cfg['dataset'] == 'WORD':
+        dr = data_cfg['data_root']
+        h5_dir = os.path.join(dr, 'processed_h5', split)
+        if os.path.isdir(h5_dir):
+            return WORDDatasetH5(
+                data_root=dr, split=split,
+                num_classes=model_cfg['num_classes'],
+                transform=transform,
+                ignore_index=data_cfg.get('ignore_index', 255),
+            )
         return WORDDataset(
-            data_root=data_cfg['data_root'],
-            split=split,
+            data_root=dr, split=split,
             num_classes=model_cfg['num_classes'],
             transform=transform,
             ignore_index=data_cfg.get('ignore_index', 255),
-            train_ratio=data_cfg.get('train_split', 0.7),
-            val_ratio=data_cfg.get('val_split', 0.1),
+            use_official_scribble=data_cfg.get('use_official_scribble', True),
+            crop_size=tuple(input_size),
         )
     elif data_cfg['dataset'] == 'ACDC':
         return ACDCDataset(

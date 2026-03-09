@@ -24,6 +24,12 @@ import torch.nn as nn
 import torch.nn.functional as F
 from einops import rearrange, repeat
 
+try:
+    from mamba_ssm.ops.selective_scan_interface import selective_scan_fn
+    HAS_CUDA_SELECTIVE_SCAN = True
+except ImportError:
+    HAS_CUDA_SELECTIVE_SCAN = False
+
 
 class SS2D(nn.Module):
     """Selective Scan 2D with configurable scan directions.
@@ -214,9 +220,8 @@ class SS2D(nn.Module):
     def _selective_scan(self, x_seq: torch.Tensor) -> torch.Tensor:
         """Apply selective scan (S6) on a 1D sequence.
 
-        Implements the discretized SSM:
-            h_t = A_bar * h_{t-1} + B_bar * x_t
-            y_t = C * h_t + D * x_t
+        Uses mamba-ssm CUDA kernel when available for ~10x speedup,
+        falls back to pure PyTorch sequential scan otherwise.
 
         Args:
             x_seq: Input sequence [B, D, L].
@@ -226,7 +231,6 @@ class SS2D(nn.Module):
         """
         B, D, L = x_seq.shape
 
-        # Project to get dt, B_ssm, C_ssm
         x_proj = self.x_proj(rearrange(x_seq, 'b d l -> (b l) d'))
         x_proj = rearrange(x_proj, '(b l) d -> b l d', b=B, l=L)
 
@@ -234,15 +238,21 @@ class SS2D(nn.Module):
         B_ssm = x_proj[:, :, self.dt_rank:self.dt_rank + self.d_state]
         C_ssm = x_proj[:, :, self.dt_rank + self.d_state:]
 
-        # dt projection and softplus
         dt = self.dt_proj(dt)  # [B, L, D]
-        dt = F.softplus(dt).transpose(1, 2)  # [B, D, L]
 
-        # Discretize A
-        A = -torch.exp(self.A_log)  # [D, N]
+        A = -torch.exp(self.A_log.float())  # [D, N]
 
-        # Sequential scan
-        y = self._scan_sequential(x_seq, dt, A, B_ssm, C_ssm, D=self.D)
+        if HAS_CUDA_SELECTIVE_SCAN and x_seq.is_cuda:
+            dt_t = dt.transpose(1, 2).contiguous()  # [B, D, L]
+            B_t = B_ssm.transpose(1, 2).contiguous()  # [B, N, L]
+            C_t = C_ssm.transpose(1, 2).contiguous()  # [B, N, L]
+            y = selective_scan_fn(
+                x_seq.contiguous(), dt_t, A, B_t, C_t,
+                D=self.D.float(), delta_softplus=True,
+            )
+        else:
+            dt = F.softplus(dt).transpose(1, 2)  # [B, D, L]
+            y = self._scan_sequential(x_seq, dt, A, B_ssm, C_ssm, D=self.D)
 
         return y
 

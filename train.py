@@ -34,7 +34,7 @@ from tqdm import tqdm
 
 from models.ua_mambaseg import UAMambaSeg
 from models.baselines.unet import UNet
-from data.dataset import WORDDataset, ACDCDataset
+from data.dataset import WORDDataset, WORDDatasetH5, ACDCDataset
 from data.augmentation import get_train_transforms, get_val_transforms
 from losses.total_loss import TotalLoss
 from losses.partial_ce import PartialCrossEntropyLoss
@@ -116,26 +116,38 @@ def build_model(cfg: dict, model_name: str, abl_cfg: dict = None):
 def build_datasets(cfg: dict):
     data_cfg = cfg['data']
     model_cfg = cfg['model']
+    input_size = model_cfg.get('input_size', [256, 256])
 
     train_tf = get_train_transforms({
-        'input_size': model_cfg.get('input_size', [256, 256]),
+        'input_size': input_size,
         'augmentation': cfg.get('augmentation', {}),
     })
     val_tf = get_val_transforms({
-        'input_size': model_cfg.get('input_size', [256, 256]),
+        'input_size': input_size,
         'augmentation': cfg.get('augmentation', {}),
     })
 
     if data_cfg['dataset'] == 'WORD':
-        kw = dict(
-            data_root=data_cfg['data_root'],
-            num_classes=model_cfg['num_classes'],
-            ignore_index=data_cfg.get('ignore_index', 255),
-            train_ratio=data_cfg.get('train_split', 0.7),
-            val_ratio=data_cfg.get('val_split', 0.1),
-        )
-        train_ds = WORDDataset(split='train', transform=train_tf, **kw)
-        val_ds = WORDDataset(split='val', transform=val_tf, **kw)
+        dr = data_cfg['data_root']
+        h5_train = os.path.join(dr, 'processed_h5', 'train')
+        if os.path.isdir(h5_train):
+            kw = dict(
+                data_root=dr,
+                num_classes=model_cfg['num_classes'],
+                ignore_index=data_cfg.get('ignore_index', 255),
+            )
+            train_ds = WORDDatasetH5(split='train', transform=train_tf, **kw)
+            val_ds = WORDDatasetH5(split='val', transform=val_tf, **kw)
+        else:
+            kw = dict(
+                data_root=dr,
+                num_classes=model_cfg['num_classes'],
+                ignore_index=data_cfg.get('ignore_index', 255),
+                use_official_scribble=data_cfg.get('use_official_scribble', True),
+                crop_size=tuple(input_size),
+            )
+            train_ds = WORDDataset(split='train', transform=train_tf, **kw)
+            val_ds = WORDDataset(split='val', transform=val_tf, **kw)
     elif data_cfg['dataset'] == 'ACDC':
         kw = dict(
             data_root=data_cfg['data_root'],

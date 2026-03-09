@@ -21,6 +21,19 @@ logs/
 runs/
 wandb/
 
-# Data (optional - remove if you want to track sample data)
+# Data
 *.npy
 *.npz
+*.h5
+*.nii.gz
+data/WORD/
+data/ACDC/
+
+# Pretrained models (download separately)
+pretrained_models/
+*.model
+*.pkl
+
+# Checkpoints
+checkpoints/
+experiments/
