@@ -135,84 +135,65 @@ class SS2D(nn.Module):
 
         return (y1 + y2 + y3 + y4) / 4.0
 
-    def _get_diagonal_indices(self, H: int, W: int, device: torch.device):
-        """Compute index mappings for diagonal scan patterns.
+    _diag_cache = {}
 
-        Args:
-            H, W: Spatial dimensions.
-            device: Target device.
+    @staticmethod
+    def _get_diagonal_indices(H: int, W: int, device: torch.device):
+        """Compute and cache index mappings for diagonal scan patterns."""
+        key = (H, W, device)
+        if key in SS2D._diag_cache:
+            return SS2D._diag_cache[key]
 
-        Returns:
-            (diag_indices, anti_diag_indices): Each is a LongTensor of shape [H*W].
-        """
         coords = torch.stack(torch.meshgrid(
             torch.arange(H, device=device),
             torch.arange(W, device=device),
             indexing='ij'
-        ), dim=-1).reshape(-1, 2)  # [H*W, 2]
+        ), dim=-1).reshape(-1, 2)
         rows, cols = coords[:, 0], coords[:, 1]
 
-        # Diagonal: sort by (row+col), then by row within same diagonal
         diag_key = rows * max(H, W) + cols
         diag_sum = rows + cols
         _, diag_order = torch.sort(diag_sum * (H * W) + diag_key)
 
-        # Anti-diagonal: sort by (row - col + W - 1), then by row
         anti_sum = rows - cols + (W - 1)
         _, anti_order = torch.sort(anti_sum * (H * W) + diag_key)
 
-        return diag_order, anti_order
+        inv_diag = torch.argsort(diag_order)
+        inv_anti = torch.argsort(anti_order)
+
+        SS2D._diag_cache[key] = (diag_order, anti_order, inv_diag, inv_anti)
+        return SS2D._diag_cache[key]
 
     def _scan_da(self, x: torch.Tensor) -> list:
-        """Generate 4 scan sequences for diagonal+anti-diagonal mode.
-
-        Args:
-            x: [B, C, H, W]
-
-        Returns:
-            List of 4 tensors, each [B, C, L].
-        """
+        """Generate 4 scan sequences for diagonal+anti-diagonal mode."""
         B, C, H, W = x.shape
         L = H * W
 
-        x_flat = rearrange(x, 'b c h w -> b c (h w)')  # [B, C, L]
-        diag_idx, anti_idx = self._get_diagonal_indices(H, W, x.device)
+        x_flat = rearrange(x, 'b c h w -> b c (h w)')
+        diag_idx, anti_idx, _, _ = self._get_diagonal_indices(H, W, x.device)
 
-        # path1: diagonal scan (top-left → bottom-right diagonals)
-        s1 = torch.gather(x_flat, 2, diag_idx.unsqueeze(0).unsqueeze(0).expand(B, C, L))
+        idx_d = diag_idx.unsqueeze(0).unsqueeze(0).expand(B, C, L)
+        idx_a = anti_idx.unsqueeze(0).unsqueeze(0).expand(B, C, L)
 
-        # path2: anti-diagonal scan (top-right → bottom-left diagonals)
-        s2 = torch.gather(x_flat, 2, anti_idx.unsqueeze(0).unsqueeze(0).expand(B, C, L))
-
-        # path3/4: reverse scans
+        s1 = torch.gather(x_flat, 2, idx_d)
+        s2 = torch.gather(x_flat, 2, idx_a)
         s3 = s1.flip(dims=[-1])
         s4 = s2.flip(dims=[-1])
 
         return [s1, s2, s3, s4]
 
     def _unscan_da(self, seqs: list, H: int, W: int) -> torch.Tensor:
-        """Reconstruct 2D feature from diagonal scan sequences.
-
-        Args:
-            seqs: List of 4 tensors, each [B, C, L].
-            H, W: Spatial dimensions.
-
-        Returns:
-            Merged tensor [B, C, H, W].
-        """
+        """Reconstruct 2D feature from diagonal scan sequences."""
         B, C, L = seqs[0].shape
-        diag_idx, anti_idx = self._get_diagonal_indices(H, W, seqs[0].device)
+        _, _, inv_diag, inv_anti = self._get_diagonal_indices(H, W, seqs[0].device)
 
-        # Invert permutation
-        inv_diag = torch.argsort(diag_idx)
-        inv_anti = torch.argsort(anti_idx)
+        idx_d = inv_diag.unsqueeze(0).unsqueeze(0).expand(B, C, L)
+        idx_a = inv_anti.unsqueeze(0).unsqueeze(0).expand(B, C, L)
 
-        y1 = torch.gather(seqs[0], 2, inv_diag.unsqueeze(0).unsqueeze(0).expand(B, C, L))
-        y2 = torch.gather(seqs[1], 2, inv_anti.unsqueeze(0).unsqueeze(0).expand(B, C, L))
-        y3 = torch.gather(seqs[2].flip(dims=[-1]), 2,
-                          inv_diag.unsqueeze(0).unsqueeze(0).expand(B, C, L))
-        y4 = torch.gather(seqs[3].flip(dims=[-1]), 2,
-                          inv_anti.unsqueeze(0).unsqueeze(0).expand(B, C, L))
+        y1 = torch.gather(seqs[0], 2, idx_d)
+        y2 = torch.gather(seqs[1], 2, idx_a)
+        y3 = torch.gather(seqs[2].flip(dims=[-1]), 2, idx_d)
+        y4 = torch.gather(seqs[3].flip(dims=[-1]), 2, idx_a)
 
         y = (y1 + y2 + y3 + y4) / 4.0
         return rearrange(y, 'b c (h w) -> b c h w', h=H, w=W)

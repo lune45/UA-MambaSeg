@@ -196,3 +196,18 @@ class UAMambaSeg(nn.Module):
             dec_h = self.decoder(enc_h['features'])
             pred = dec_h['pred']
             return pred.argmax(dim=1)
+
+    def inference_probs(self, x: torch.Tensor) -> torch.Tensor:
+        """Inference-only forward pass returning softmax probabilities.
+
+        Args:
+            x: Input image [B, 1, H, W].
+
+        Returns:
+            Probability map [B, num_classes, H, W].
+        """
+        self.eval()
+        with torch.no_grad():
+            enc_h = self.encoder_h(x)
+            dec_h = self.decoder(enc_h['features'])
+            return F.softmax(dec_h['pred'], dim=1)

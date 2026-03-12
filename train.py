@@ -21,6 +21,7 @@ import os
 import argparse
 import random
 import time
+from datetime import datetime
 
 import numpy as np
 import torch
@@ -30,7 +31,6 @@ from torch.utils.data import DataLoader
 from torch.optim import AdamW
 from torch.optim.lr_scheduler import CosineAnnealingLR, LinearLR, SequentialLR
 import yaml
-from tqdm import tqdm
 
 from models.ua_mambaseg import UAMambaSeg
 from models.baselines.unet import UNet
@@ -205,29 +205,36 @@ def validate(model, loader, num_classes, device):
 
 
 def train_one_epoch_scribble(model, loader, criterion, optimizer, epoch, device,
-                             logger, global_step):
+                             logger, global_step, scaler=None):
     """Train with scribble supervision (UA-MambaSeg / U-Net partial CE)."""
     model.train()
     total_loss = 0.0
     loss_comp = {}
+    use_amp = scaler is not None
 
-    pbar = tqdm(loader, desc=f'Epoch {epoch}', leave=False)
-    for batch in pbar:
+    for batch in loader:
         images = batch['image'].to(device)
         scribble = batch['scribble'].to(device)
 
-        output = model(images, scribble=scribble)
-        loss, ld = criterion(output, scribble, epoch)
-
         optimizer.zero_grad()
-        loss.backward()
-        torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
-        optimizer.step()
+        with torch.amp.autocast('cuda', enabled=use_amp):
+            output = model(images, scribble=scribble)
+            loss, ld = criterion(output, scribble, epoch)
+
+        if use_amp:
+            scaler.scale(loss).backward()
+            scaler.unscale_(optimizer)
+            torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+            scaler.step(optimizer)
+            scaler.update()
+        else:
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+            optimizer.step()
 
         total_loss += loss.item()
         for k, v in ld.items():
             loss_comp[k] = loss_comp.get(k, 0.0) + v
-        pbar.set_postfix(loss=f'{loss.item():.4f}')
         logger.log_loss(ld, global_step, prefix='train')
         global_step += 1
 
@@ -236,32 +243,94 @@ def train_one_epoch_scribble(model, loader, criterion, optimizer, epoch, device,
 
 
 def train_one_epoch_fullsup(model, loader, ce_loss, optimizer, epoch, device,
-                            logger, global_step):
+                            logger, global_step, scaler=None):
     """Train with full supervision (standard CE on all pixels)."""
     model.train()
     total_loss = 0.0
+    use_amp = scaler is not None
 
-    pbar = tqdm(loader, desc=f'Epoch {epoch}', leave=False)
-    for batch in pbar:
+    for batch in loader:
         images = batch['image'].to(device)
         labels = batch['label'].to(device)
 
-        output = model(images)
-        pred = output['pred_h']
-        loss = ce_loss(pred, labels)
-
         optimizer.zero_grad()
-        loss.backward()
-        torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
-        optimizer.step()
+        with torch.amp.autocast('cuda', enabled=use_amp):
+            output = model(images)
+            pred = output['pred_h']
+            loss = ce_loss(pred, labels)
+
+        if use_amp:
+            scaler.scale(loss).backward()
+            scaler.unscale_(optimizer)
+            torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+            scaler.step(optimizer)
+            scaler.update()
+        else:
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+            optimizer.step()
 
         total_loss += loss.item()
-        pbar.set_postfix(loss=f'{loss.item():.4f}')
         logger.log_scalar('train/L_ce', loss.item(), global_step)
         global_step += 1
 
     n = len(loader)
     return total_loss / max(n, 1), {'L_ce': total_loss / max(n, 1)}, global_step
+
+
+def _debug_alp_uem(model, loader, device, epoch):
+    """Print diagnostic stats for UEM/ALP/L_pseudo every 10 epochs."""
+    was_training = model.training
+    model.train()
+    conf_means, conf_stds = [], []
+    dice_diffs, weight_ratios = [], []
+    max_batches = 5
+
+    with torch.no_grad():
+        for i, batch in enumerate(loader):
+            if i >= max_batches:
+                break
+
+            images = batch['image'].to(device)
+            scribble = batch['scribble'].to(device)
+            output = model(images, scribble=scribble)
+
+            confidence = output.get('confidence')
+            if confidence is not None:
+                conf_means.append(confidence.mean().item())
+                conf_stds.append(confidence.std().item())
+
+            p_mean = output.get('p_mean')
+            pseudo = output.get('pseudo_labels')
+            if p_mean is not None and pseudo is not None:
+                pred_hard = p_mean.argmax(dim=1)
+                pseudo_hard = pseudo.argmax(dim=1)
+                num_classes = p_mean.shape[1]
+                dices = []
+                for c in range(1, num_classes):
+                    pm = (pred_hard == c)
+                    ps = (pseudo_hard == c)
+                    den = pm.sum().float() + ps.sum().float()
+                    if den > 0:
+                        dices.append((2.0 * (pm & ps).sum().float() / (den + 1e-8)).item())
+                if dices:
+                    dice_diffs.append(float(np.mean(dices)))
+
+            if confidence is not None:
+                weight_ratios.append((confidence > 0.5).float().mean().item())
+
+    if was_training:
+        model.train()
+    else:
+        model.eval()
+
+    if conf_means:
+        print(f"  [Debug E{epoch+1}] UEM confidence mean/std: "
+              f"{np.mean(conf_means):.4f}/{np.mean(conf_stds):.4f}")
+    if dice_diffs:
+        print(f"  [Debug E{epoch+1}] ALP refined-vs-model Dice: {np.mean(dice_diffs):.4f}")
+    if weight_ratios:
+        print(f"  [Debug E{epoch+1}] L_pseudo effective pixels (weight>0.5): {np.mean(weight_ratios):.4f}")
 
 
 def main():
@@ -332,11 +401,18 @@ def main():
 
     optimizer, scheduler = build_optimizer_scheduler(model, cfg)
 
-    # Experiment directory
+    # AMP scaler
+    use_amp = tc.get('amp', False)
+    scaler = torch.amp.GradScaler('cuda') if use_amp else None
+    if use_amp:
+        print("AMP (mixed precision) enabled")
+
+    # Experiment directory with readable timestamp naming
     exp_name = args.model
     if args.ablation and args.ablation != 'none':
         exp_name = f"ablation_{args.ablation}"
     exp_name += args.suffix
+    exp_name = f"{datetime.now().strftime('%m%d_%H%M')}_{exp_name}"
 
     dataset_name = cfg['data']['dataset'].lower()
     ckpt_dir = os.path.join('experiments', dataset_name, exp_name, 'checkpoints')
@@ -357,10 +433,14 @@ def main():
 
     total_epochs = tc['total_epochs']
     save_every = cfg['checkpoint'].get('save_every', 10)
+    patience = cfg['checkpoint'].get('early_stopping_patience', 0)
     num_classes = cfg['model']['num_classes']
+    no_improve = 0
 
     print(f"\n{'='*60}")
     print(f"Training {exp_name} for {total_epochs} epochs")
+    if patience > 0:
+        print(f"Early stopping patience: {patience} epochs")
     print(f"{'='*60}\n")
 
     for epoch in range(start_epoch, total_epochs):
@@ -368,10 +448,12 @@ def main():
 
         if sup_mode == 'full':
             avg_loss, lc, global_step = train_one_epoch_fullsup(
-                model, train_loader, ce_loss, optimizer, epoch, device, logger, global_step)
+                model, train_loader, ce_loss, optimizer, epoch, device, logger, global_step, scaler)
         else:
             avg_loss, lc, global_step = train_one_epoch_scribble(
-                model, train_loader, criterion, optimizer, epoch, device, logger, global_step)
+                model, train_loader, criterion, optimizer, epoch, device, logger, global_step, scaler)
+            if (epoch + 1) % 10 == 0:
+                _debug_alp_uem(model, train_loader, device, epoch)
 
         scheduler.step()
         lr = optimizer.param_groups[0]['lr']
@@ -387,6 +469,7 @@ def main():
 
         if val_dice > best_dice:
             best_dice = val_dice
+            no_improve = 0
             torch.save({
                 'epoch': epoch, 'model_state_dict': model.state_dict(),
                 'optimizer_state_dict': optimizer.state_dict(),
@@ -394,6 +477,8 @@ def main():
                 'config': cfg, 'model_name': args.model,
             }, os.path.join(ckpt_dir, 'best_model.pth'))
             print(f"  -> Best model (Dice: {best_dice:.4f})")
+        else:
+            no_improve += 1
 
         if (epoch + 1) % save_every == 0:
             torch.save({
@@ -402,6 +487,10 @@ def main():
                 'best_dice': best_dice, 'global_step': global_step,
                 'config': cfg, 'model_name': args.model,
             }, os.path.join(ckpt_dir, f'epoch_{epoch+1}.pth'))
+
+        if patience > 0 and no_improve >= patience:
+            print(f"\nEarly stopping at epoch {epoch+1} (no improvement for {patience} epochs)")
+            break
 
     torch.save({
         'epoch': total_epochs - 1, 'model_state_dict': model.state_dict(),

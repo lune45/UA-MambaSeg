@@ -21,7 +21,7 @@ from models.ua_mambaseg import UAMambaSeg
 from models.baselines.unet import UNet
 from data.dataset import WORDDataset, WORDDatasetH5, ACDCDataset
 from data.augmentation import get_val_transforms
-from utils.metrics import (compute_dice, compute_hd95, compute_asd,
+from utils.metrics import (compute_dice, compute_hd95, compute_asd, compute_nsd,
                             count_parameters, measure_fps, compute_flops)
 from utils.visualize import visualize_segmentation
 
@@ -101,17 +101,37 @@ def build_test_dataset(cfg):
     raise ValueError(f"Unknown dataset: {dc['dataset']}")
 
 
-def evaluate(model, test_loader, num_classes, device, class_names=None):
+def tta_inference(model, images):
+    """TTA: original + hflip + vflip + hvflip, then average probs."""
+    probs = model.inference_probs(images)
+
+    x_h = torch.flip(images, dims=[-1])
+    probs += torch.flip(model.inference_probs(x_h), dims=[-1])
+
+    x_v = torch.flip(images, dims=[-2])
+    probs += torch.flip(model.inference_probs(x_v), dims=[-2])
+
+    x_hv = torch.flip(images, dims=[-2, -1])
+    probs += torch.flip(model.inference_probs(x_hv), dims=[-2, -1])
+
+    return (probs / 4.0).argmax(dim=1)
+
+
+def evaluate(model, test_loader, num_classes, device, class_names=None, use_tta=False):
     model.eval()
     all_dice = {c: [] for c in range(1, num_classes)}
     all_hd95 = {c: [] for c in range(1, num_classes)}
     all_asd = {c: [] for c in range(1, num_classes)}
+    all_nsd = {c: [] for c in range(1, num_classes)}
 
     with torch.no_grad():
         for batch in tqdm(test_loader, desc='Evaluating'):
             images = batch['image'].to(device)
             labels = batch['label'].numpy()
-            pred = model.inference(images).cpu().numpy()
+            if use_tta:
+                pred = tta_inference(model, images).cpu().numpy()
+            else:
+                pred = model.inference(images).cpu().numpy()
 
             for b in range(pred.shape[0]):
                 for c in range(1, num_classes):
@@ -123,19 +143,22 @@ def evaluate(model, test_loader, num_classes, device, class_names=None):
                     if pc.sum() > 0:
                         all_hd95[c].append(compute_hd95(pc, tc))
                         all_asd[c].append(compute_asd(pc, tc))
+                        all_nsd[c].append(compute_nsd(pc, tc, tolerance_mm=2.0))
 
     if class_names is None:
         class_names = [f'class_{i}' for i in range(num_classes)]
 
     results = {}
-    dice_m, hd95_m, asd_m = [], [], []
+    dice_m, hd95_m, asd_m, nsd_m = [], [], [], []
     for c in range(1, num_classes):
         name = class_names[c] if c < len(class_names) else f'class_{c}'
         d = np.mean(all_dice[c]) if all_dice[c] else 0.0
         h = np.mean(all_hd95[c]) if all_hd95[c] else np.inf
         a = np.mean(all_asd[c]) if all_asd[c] else np.inf
-        results[name] = {'dice': d, 'hd95': h, 'asd': a}
+        n = np.mean(all_nsd[c]) if all_nsd[c] else 0.0
+        results[name] = {'dice': d, 'hd95': h, 'asd': a, 'nsd': n}
         dice_m.append(d)
+        nsd_m.append(n)
         if not np.isinf(h): hd95_m.append(h)
         if not np.isinf(a): asd_m.append(a)
 
@@ -143,6 +166,7 @@ def evaluate(model, test_loader, num_classes, device, class_names=None):
         'dice': float(np.mean(dice_m)) if dice_m else 0.0,
         'hd95': float(np.mean(hd95_m)) if hd95_m else np.inf,
         'asd': float(np.mean(asd_m)) if asd_m else np.inf,
+        'nsd': float(np.mean(nsd_m)) if nsd_m else 0.0,
     }
     return results
 
@@ -255,6 +279,8 @@ def main():
     parser.add_argument('--num_vis', type=int, default=20)
     parser.add_argument('--export_table', action='store_true',
                         help='Export LaTeX/CSV table (requires prior results in output_dir)')
+    parser.add_argument('--tta', action='store_true',
+                        help='Enable test-time augmentation')
     parser.add_argument('--gpu', type=int, default=0)
     args = parser.parse_args()
 
@@ -301,29 +327,33 @@ def main():
     test_loader = DataLoader(test_ds, batch_size=1, shuffle=False,
                              num_workers=cfg['training'].get('num_workers', 4), pin_memory=True)
 
-    results = evaluate(model, test_loader, nc, device, class_names)
+    if args.tta:
+        print("TTA enabled (original + hflip + vflip + hvflip, avg probs)")
+    results = evaluate(model, test_loader, nc, device, class_names, use_tta=args.tta)
     results['model_info'] = {'params_M': n_params, 'flops_G': flops, 'fps': fps, 'checkpoint': args.checkpoint}
 
     # Print
-    print(f"\n{'='*60}")
+    print(f"\n{'='*64}")
     print(f"Results: {model_name} on {ds_name}")
-    print(f"{'='*60}")
-    print(f"{'Class':<20} {'Dice':>8} {'HD95':>8} {'ASD':>8}")
-    print('-' * 48)
+    print(f"{'='*64}")
+    print(f"{'Class':<20} {'Dice':>8} {'NSD':>8} {'HD95':>8} {'ASD':>8}")
+    print('-' * 56)
     for c in range(1, nc):
         name = class_names[c] if c < len(class_names) else f'class_{c}'
         if name in results:
             r = results[name]
             d = f"{r['dice']*100:.1f}%"
+            n = f"{r['nsd']*100:.1f}%"
             h = f"{r['hd95']:.2f}" if not np.isinf(r['hd95']) else '-'
             a = f"{r['asd']:.2f}" if not np.isinf(r['asd']) else '-'
-            print(f"{name:<20} {d:>8} {h:>8} {a:>8}")
-    print('-' * 48)
+            print(f"{name:<20} {d:>8} {n:>8} {h:>8} {a:>8}")
+    print('-' * 56)
     m = results['mean']
     md = f"{m['dice']*100:.1f}%"
+    mn = f"{m['nsd']*100:.1f}%"
     mh = f"{m['hd95']:.2f}" if not np.isinf(m['hd95']) else '-'
     ma = f"{m['asd']:.2f}" if not np.isinf(m['asd']) else '-'
-    print(f"{'Mean':<20} {md:>8} {mh:>8} {ma:>8}")
+    print(f"{'Mean':<20} {md:>8} {mn:>8} {mh:>8} {ma:>8}")
     print(f"\nParams: {n_params:.2f}M | FLOPs: {flops:.2f}G | FPS: {fps:.1f}")
 
     # Save
@@ -356,11 +386,14 @@ def main():
                 images = batch['image'].to(device)
                 labels = batch['label'].numpy()[0]
                 pred = model.inference(images).cpu().numpy()[0]
+
+                if labels.max() == 0 and pred.max() == 0:
+                    continue
                 img = batch['image'].numpy()[0, 0]
                 visualize_segmentation(
                     image=img, gt_label=labels, pred_label=pred,
                     num_classes=nc,
-                    save_path=os.path.join(vis_dir, f'vis_{i:04d}.png'),
+                    save_path=os.path.join(vis_dir, f'vis_{vis_count:04d}.png'),
                 )
                 vis_count += 1
         print(f"Saved {vis_count} visualizations to: {vis_dir}")

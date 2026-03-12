@@ -4,7 +4,7 @@ Total loss for UA-MambaSeg training with progressive scheduling.
 Components:
     1. L_sup:     Partial CE on scribble-annotated pixels (both branches)
     2. L_pseudo:  Confidence-weighted CE on pseudo-label pixels (both branches)
-    3. L_consist: MSE consistency between branches on high-confidence regions
+    3. L_consist: MSE consistency between branches on uncertain regions
 
 Progressive scheduling:
     - rampup coefficient linearly increases from 0 to 1 over rampup_epochs
@@ -97,12 +97,14 @@ class TotalLoss(nn.Module):
                           if has_dual else torch.tensor(0.0, device=pred_h.device))
             l_pseudo = l_pseudo_h + l_pseudo_d
 
-        # 3. Consistency loss on high-confidence regions
+        # 3. Consistency loss on uncertain regions (where branches should converge)
         l_consist = torch.tensor(0.0, device=pred_h.device)
+        conf_mask_ratio = 0.0
         if has_dual:
             prob_h = model_output['prob_h']
             prob_d = model_output['prob_d']
-            conf_mask = (confidence > self.confidence_threshold).float().detach()
+            conf_mask = ((confidence > 0.3) & (confidence < 0.7)).float().detach()
+            conf_mask_ratio = conf_mask.mean().item()
 
             mse = F.mse_loss(prob_h, prob_d.detach(), reduction='none')
             mse = mse.mean(dim=1)  # average over classes: [B, H, W]
@@ -119,6 +121,7 @@ class TotalLoss(nn.Module):
             'L_pseudo': l_pseudo.item(),
             'L_consist': l_consist.item(),
             'rampup': rampup,
+            'conf_mask_ratio': conf_mask_ratio,
         }
 
         return total, loss_dict

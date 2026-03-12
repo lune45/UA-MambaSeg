@@ -2,12 +2,14 @@
 Evaluation metrics for medical image segmentation.
 
 Implements Dice Similarity Coefficient (DSC), Hausdorff Distance 95 (HD95),
-and Average Surface Distance (ASD) for per-class and mean evaluation.
+Average Surface Distance (ASD), and Normalized Surface Distance (NSD)
+for per-class and mean evaluation.
 """
 
 import numpy as np
 from medpy.metric.binary import hd95 as medpy_hd95
 from medpy.metric.binary import asd as medpy_asd
+import surface_distance
 
 
 def compute_dice(pred: np.ndarray, target: np.ndarray) -> float:
@@ -76,6 +78,33 @@ def compute_asd(pred: np.ndarray, target: np.ndarray, voxel_spacing=None) -> flo
     if voxel_spacing is not None:
         kwargs['voxelspacing'] = voxel_spacing
     return float(medpy_asd(pred, target, **kwargs))
+
+
+def compute_nsd(pred: np.ndarray, target: np.ndarray,
+                spacing_mm=None, tolerance_mm: float = 2.0) -> float:
+    """Compute Normalized Surface Distance (NSD).
+
+    Args:
+        pred: Binary prediction mask.
+        target: Binary ground truth mask.
+        spacing_mm: Voxel spacing in mm. Defaults to (1, 1) for 2D.
+        tolerance_mm: Distance tolerance in mm.
+
+    Returns:
+        NSD in [0, 1], or 0.0 if either mask is empty.
+    """
+    pred = pred.astype(bool)
+    target = target.astype(bool)
+
+    if pred.sum() == 0 or target.sum() == 0:
+        return 0.0
+
+    if spacing_mm is None:
+        spacing_mm = (1.0,) * pred.ndim
+
+    sd = surface_distance.compute_surface_distances(target, pred, spacing_mm)
+    nsd = surface_distance.compute_surface_overlap_at_tolerance(sd, tolerance_mm)
+    return float(np.mean(nsd))
 
 
 def evaluate_volume(
