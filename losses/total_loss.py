@@ -38,16 +38,31 @@ class TotalLoss(nn.Module):
         lambda_pseudo_max: float = 0.5,
         lambda_consist: float = 0.5,
         rampup_epochs: int = 50,
-        confidence_threshold: float = 0.8,
+        confidence_threshold: float = 0.65,
+        consist_low: float = 0.2,
+        consist_high: float = 0.8,
+        class_weights: torch.Tensor = None,
+        pseudo_conf_high: float = 0.8,
+        pseudo_conf_low: float = 0.6,
+        pseudo_soft_weight: float = 0.5,
     ):
         super().__init__()
         self.lambda_pseudo_max = lambda_pseudo_max
         self.lambda_consist = lambda_consist
         self.rampup_epochs = rampup_epochs
         self.confidence_threshold = confidence_threshold
+        self.consist_low = consist_low
+        self.consist_high = consist_high
+        self.pseudo_conf_high = pseudo_conf_high
+        self.pseudo_conf_low = pseudo_conf_low
+        self.pseudo_soft_weight = pseudo_soft_weight
 
-        self.partial_ce = PartialCrossEntropyLoss(ignore_index=ignore_index)
-        self.weighted_ce = WeightedCrossEntropyLoss(num_classes=num_classes)
+        self.partial_ce = PartialCrossEntropyLoss(
+            ignore_index=ignore_index, class_weights=class_weights
+        )
+        self.weighted_ce = WeightedCrossEntropyLoss(
+            num_classes=num_classes, class_weights=class_weights
+        )
 
     def _get_rampup(self, epoch: int) -> float:
         """Linear rampup coefficient."""
@@ -86,11 +101,26 @@ class TotalLoss(nn.Module):
         l_sup_d = self.partial_ce(pred_d, scribble) if has_dual else torch.tensor(0.0, device=pred_h.device)
         l_sup = l_sup_h + l_sup_d
 
-        # 2. Pseudo-label loss (confidence-weighted)
+        # 2. Pseudo-label loss (confidence-weighted with quality filtering)
         l_pseudo = torch.tensor(0.0, device=pred_h.device)
         if 'pseudo_labels' in model_output:
-            pseudo_target = model_output['pseudo_labels'].detach().argmax(dim=1)
-            weight_map = confidence.detach()
+            # Cast to fp32 + sanitize NaN/inf + clamp argmax result.
+            # fp16 logit overflow → NaN softmax → undefined argmax → garbage class index.
+            pseudo_target = (model_output['pseudo_labels']
+                             .float()
+                             .nan_to_num(nan=0.0, posinf=1.0, neginf=0.0)
+                             .detach()
+                             .argmax(dim=1)
+                             .clamp_(0, pred_h.shape[1] - 1))  # guarantee valid range
+            conf_det = confidence.detach()
+
+            # Only pixels with conf > pseudo_conf_low participate;
+            # medium-confidence pixels [low, high] get down-weighted by soft_weight.
+            weight_map = torch.zeros_like(conf_det)
+            high_mask = conf_det > self.pseudo_conf_high
+            mid_mask = (conf_det > self.pseudo_conf_low) & ~high_mask
+            weight_map[high_mask] = conf_det[high_mask]
+            weight_map[mid_mask] = conf_det[mid_mask] * self.pseudo_soft_weight
 
             l_pseudo_h = self.weighted_ce(pred_h, pseudo_target, weight_map)
             l_pseudo_d = (self.weighted_ce(pred_d, pseudo_target, weight_map)
@@ -103,7 +133,7 @@ class TotalLoss(nn.Module):
         if has_dual:
             prob_h = model_output['prob_h']
             prob_d = model_output['prob_d']
-            conf_mask = ((confidence > 0.3) & (confidence < 0.7)).float().detach()
+            conf_mask = ((confidence > self.consist_low) & (confidence < self.consist_high)).float().detach()
             conf_mask_ratio = conf_mask.mean().item()
 
             mse = F.mse_loss(prob_h, prob_d.detach(), reduction='none')

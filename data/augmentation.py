@@ -5,6 +5,8 @@ Provides paired transforms that apply identical spatial transforms
 to both the image and its corresponding label / scribble map.
 """
 
+import random
+
 import numpy as np
 import cv2
 from scipy.ndimage import map_coordinates, gaussian_filter
@@ -43,10 +45,13 @@ class RandomFlip:
 class RandomRotation:
     """Random rotation within a degree range."""
 
-    def __init__(self, angle_range: tuple = (-15, 15)):
+    def __init__(self, angle_range: tuple = (-15, 15), p: float = 0.3):
         self.angle_range = angle_range
+        self.p = p
 
     def __call__(self, image, label, scribble):
+        if np.random.rand() >= self.p:
+            return image, label, scribble
         angle = np.random.uniform(self.angle_range[0], self.angle_range[1])
         h, w = image.shape[:2]
         M = cv2.getRotationMatrix2D((w / 2, h / 2), angle, 1.0)
@@ -65,10 +70,13 @@ class RandomRotation:
 class RandomScale:
     """Random scale (resize then center-crop or pad back to original size)."""
 
-    def __init__(self, scale_range: tuple = (0.8, 1.2)):
+    def __init__(self, scale_range: tuple = (0.85, 1.15), p: float = 0.3):
         self.scale_range = scale_range
+        self.p = p
 
     def __call__(self, image, label, scribble):
+        if np.random.rand() >= self.p:
+            return image, label, scribble
         scale = np.random.uniform(self.scale_range[0], self.scale_range[1])
         h, w = image.shape[:2]
         new_h, new_w = int(h * scale), int(w * scale)
@@ -140,6 +148,58 @@ class ElasticDeform:
         return image, label, scribble
 
 
+class SmallOrganZoomIn:
+    """Zoom into small organ regions to increase their effective resolution.
+
+    Uses cv2 for resizing (safe in DataLoader fork workers; torch ops can deadlock).
+    """
+
+    def __init__(self, organ_ids=(7,), zoom_prob=0.7, zoom_scale=(1.8, 2.5)):
+        self.organ_ids = organ_ids
+        self.zoom_prob = zoom_prob
+        self.zoom_scale = zoom_scale
+
+    def __call__(self, image, label, scribble):
+        has_organ = any((scribble == oid).sum() > 0 for oid in self.organ_ids)
+        if not has_organ or random.random() > self.zoom_prob:
+            return image, label, scribble
+
+        mask = sum((scribble == oid) for oid in self.organ_ids).astype(bool)
+        rows = np.where(mask.any(axis=1))[0]
+        cols = np.where(mask.any(axis=0))[0]
+        if len(rows) == 0 or len(cols) == 0:
+            return image, label, scribble
+
+        r_min, r_max = rows[0], rows[-1]
+        c_min, c_max = cols[0], cols[-1]
+        H, W = image.shape[-2], image.shape[-1]
+
+        scale = random.uniform(*self.zoom_scale)
+        h_center = (r_min + r_max) // 2
+        w_center = (c_min + c_max) // 2
+        crop_h = max(int(H / scale), r_max - r_min + 20)
+        crop_w = max(int(W / scale), c_max - c_min + 20)
+
+        r_start = max(0, h_center - crop_h // 2)
+        r_end = min(H, r_start + crop_h)
+        c_start = max(0, w_center - crop_w // 2)
+        c_end = min(W, c_start + crop_w)
+
+        if image.ndim == 2:
+            cropped_img = image[r_start:r_end, c_start:c_end]
+            cropped_lbl = label[r_start:r_end, c_start:c_end]
+            cropped_scr = scribble[r_start:r_end, c_start:c_end]
+
+            img_r = cv2.resize(cropped_img, (W, H), interpolation=cv2.INTER_LINEAR)
+            lbl_r = cv2.resize(cropped_lbl.astype(np.float32), (W, H),
+                               interpolation=cv2.INTER_NEAREST).astype(label.dtype)
+            scr_r = cv2.resize(cropped_scr.astype(np.float32), (W, H),
+                               interpolation=cv2.INTER_NEAREST).astype(scribble.dtype)
+            return img_r, lbl_r, scr_r
+
+        return image, label, scribble
+
+
 class Normalize:
     """Z-score normalization using per-slice or provided statistics."""
 
@@ -185,14 +245,20 @@ def get_train_transforms(cfg: dict) -> Compose:
     transforms.append(Resize(tuple(input_size)))
 
     aug_cfg = cfg.get('augmentation', cfg)
+
+    transforms.append(SmallOrganZoomIn(organ_ids=[7], zoom_prob=0.7, zoom_scale=(1.8, 2.5)))
+
     if aug_cfg.get('random_flip', True):
         transforms.append(RandomFlip(p=0.5))
     if aug_cfg.get('random_rotation'):
-        transforms.append(RandomRotation(tuple(aug_cfg['random_rotation'])))
+        rot_p = aug_cfg.get('rotation_prob', 0.3)
+        transforms.append(RandomRotation(tuple(aug_cfg['random_rotation']), p=rot_p))
     if aug_cfg.get('random_scale'):
-        transforms.append(RandomScale(tuple(aug_cfg['random_scale'])))
+        scale_p = aug_cfg.get('scale_prob', 0.3)
+        transforms.append(RandomScale(tuple(aug_cfg['random_scale']), p=scale_p))
     if aug_cfg.get('elastic_deform', False):
-        transforms.append(ElasticDeform())
+        elastic_p = aug_cfg.get('elastic_prob', 0.3)
+        transforms.append(ElasticDeform(p=elastic_p))
     if aug_cfg.get('normalize', True):
         transforms.append(Normalize())
 

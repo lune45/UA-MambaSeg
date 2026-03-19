@@ -214,6 +214,34 @@ class WORDDatasetH5(Dataset):
         print("[WORDDatasetH5] %s: %d vols, %d slices (lazy)" %
               (split, len(h5_files), len(self.index)))
 
+        # Oversample slices containing small organs: esophagus(7) 6×, adrenal(12) 2×
+        if split == 'train':
+            extra_esophagus = []
+            extra_adrenal_only = []
+            print("[WORDDatasetH5] Scanning for small-organ slices (esophagus=7, adrenal=12)...")
+            for hp in h5_files:
+                with h5py.File(hp, 'r') as f:
+                    if 'scribble' not in f:
+                        continue
+                    scr_vol = f['scribble'][:]  # [n, H, W]
+                for si in range(scr_vol.shape[0]):
+                    sl = scr_vol[si]
+                    has_eso = (sl == 7).any()
+                    has_adr = (sl == 12).any()
+                    if has_eso:
+                        extra_esophagus.append((hp, si))
+                    if has_adr and not has_eso:
+                        extra_adrenal_only.append((hp, si))
+            # esophagus 6×, adrenal-only 2×
+            self.index += extra_esophagus * (6 - 1)
+            self.index += extra_adrenal_only * (2 - 1)
+            n_eso_total = len(extra_esophagus) * 6
+            print("[WORDDatasetH5] Esophagus slices: %d → %d (×6)" %
+                  (len(extra_esophagus), n_eso_total))
+            print("[WORDDatasetH5] Adrenal-only slices: %d → %d (×2)" %
+                  (len(extra_adrenal_only), len(extra_adrenal_only) * 2))
+            print("[WORDDatasetH5] Total train samples: %d" % len(self.index))
+
     def __len__(self):
         return len(self.index)
 

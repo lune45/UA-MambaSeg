@@ -139,7 +139,12 @@ def visualize_segmentation(
 
     fig.canvas.draw()
     w, h = fig.canvas.get_width_height()
-    buf = np.frombuffer(fig.canvas.tostring_rgb(), dtype=np.uint8).reshape(h, w, 3)
+    # matplotlib>=3.8 may not provide tostring_rgb on FigureCanvasAgg
+    if hasattr(fig.canvas, "tostring_rgb"):
+        buf = np.frombuffer(fig.canvas.tostring_rgb(), dtype=np.uint8).reshape(h, w, 3)
+    else:
+        rgba = np.asarray(fig.canvas.buffer_rgba(), dtype=np.uint8).reshape(h, w, 4)
+        buf = rgba[..., :3]
     plt.close(fig)
     return buf
 
@@ -240,7 +245,11 @@ def generate_comparison_figure(
 
     fig.canvas.draw()
     w, h = fig.canvas.get_width_height()
-    buf = np.frombuffer(fig.canvas.tostring_rgb(), dtype=np.uint8).reshape(h, w, 3)
+    if hasattr(fig.canvas, "tostring_rgb"):
+        buf = np.frombuffer(fig.canvas.tostring_rgb(), dtype=np.uint8).reshape(h, w, 3)
+    else:
+        rgba = np.asarray(fig.canvas.buffer_rgba(), dtype=np.uint8).reshape(h, w, 4)
+        buf = rgba[..., :3]
     plt.close(fig)
     return buf
 

@@ -92,12 +92,14 @@ class UAMambaSeg(nn.Module):
         if use_uem and dual_branch:
             self.uem = UncertaintyEstimationModule(num_classes=num_classes)
 
-        # Affinity label propagation
+        # Affinity label propagation (3-step walk, conf_cap=0.7 → ALP最多贡献30%)
         if use_alp:
             self.alp = AffinityLabelPropagation(
                 temperature=affinity_temperature,
                 num_classes=num_classes,
                 ignore_index=ignore_index,
+                propagation_steps=3,
+                conf_cap=0.7,
             )
 
     def forward(

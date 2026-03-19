@@ -1,0 +1,195 @@
+Device: cuda
+Model: ua_mambaseg | Params: 27.14M | Supervision: scribble
+[WORDDatasetH5] train: 100 vols, 20115 slices (lazy)
+[WORDDatasetH5] val: 20 vols, 4103 slices (lazy)
+Train: 20115 samples | Val: 4103 samples
+AMP (mixed precision) enabled
+Gradient accumulation: 2 steps (effective batch = 16)
+
+============================================================
+Training 0313_2035_ua_mambaseg for 200 epochs
+Early stopping patience: 40 epochs
+============================================================
+
+[1/200] Loss: 5.0945 | L_total: 5.0945 | L_sup: 5.0936 | L_pseudo: 5.0643 | L_consist: 0.0017 | rampup: 0.0000 | conf_mask_ratio: 0.0099 | Dice: 0.0626 | LR: 1.09e-05 | 937s
+  -> Best model (Dice: 0.0626)
+[2/200] Loss: 3.4808 | L_total: 3.4808 | L_sup: 3.4651 | L_pseudo: 3.0022 | L_consist: 0.0014 | rampup: 0.0100 | conf_mask_ratio: 0.1023 | Dice: 0.2303 | LR: 2.08e-05 | 936s
+  -> Best model (Dice: 0.2303)
+[3/200] Loss: 2.2590 | L_total: 2.2590 | L_sup: 2.2393 | L_pseudo: 1.8827 | L_consist: 0.0017 | rampup: 0.0200 | conf_mask_ratio: 0.2325 | Dice: 0.3306 | LR: 3.07e-05 | 937s
+  -> Best model (Dice: 0.3306)
+[4/200] Loss: 1.4658 | L_total: 1.4658 | L_sup: 1.4462 | L_pseudo: 1.2035 | L_consist: 0.0032 | rampup: 0.0300 | conf_mask_ratio: 0.2852 | Dice: 0.4280 | LR: 4.06e-05 | 937s
+  -> Best model (Dice: 0.4280)
+[5/200] Loss: 1.0626 | L_total: 1.0626 | L_sup: 1.0429 | L_pseudo: 0.8318 | L_consist: 0.0061 | rampup: 0.0400 | conf_mask_ratio: 0.2394 | Dice: 0.4799 | LR: 5.05e-05 | 936s
+  -> Best model (Dice: 0.4799)
+[6/200] Loss: 0.8426 | L_total: 0.8426 | L_sup: 0.8223 | L_pseudo: 0.6331 | L_consist: 0.0089 | rampup: 0.0500 | conf_mask_ratio: 0.2101 | Dice: 0.5039 | LR: 6.04e-05 | 935s
+  -> Best model (Dice: 0.5039)
+[7/200] Loss: 0.7100 | L_total: 0.7100 | L_sup: 0.6888 | L_pseudo: 0.5184 | L_consist: 0.0113 | rampup: 0.0600 | conf_mask_ratio: 0.1999 | Dice: 0.5067 | LR: 7.03e-05 | 936s
+  -> Best model (Dice: 0.5067)
+[8/200] Loss: 0.6170 | L_total: 0.6170 | L_sup: 0.5954 | L_pseudo: 0.4326 | L_consist: 0.0129 | rampup: 0.0700 | conf_mask_ratio: 0.1980 | Dice: 0.5428 | LR: 8.02e-05 | 936s
+  -> Best model (Dice: 0.5428)
+[9/200] Loss: 0.5474 | L_total: 0.5474 | L_sup: 0.5274 | L_pseudo: 0.3389 | L_consist: 0.0129 | rampup: 0.0800 | conf_mask_ratio: 0.1843 | Dice: 0.5688 | LR: 9.01e-05 | 936s
+  -> Best model (Dice: 0.5688)
+/hy-tmp/uamambaseg_env/lib/python3.10/site-packages/torch/optim/lr_scheduler.py:240: UserWarning: The epoch parameter in `scheduler.step()` was not necessary and is being deprecated where possible. Please use `scheduler.step()` to step the scheduler. During the deprecation, if epoch is different from None, the closed form is used instead of the new chainable form, where available. Please open an issue if you are unable to replicate your use case: https://github.com/pytorch/pytorch/issues/new/choose.
+  warnings.warn(EPOCH_DEPRECATION_WARNING, UserWarning)
+  [Debug E10] UEM confidence mean/std: 0.8769/0.1582
+  [Debug E10] ALP refined-vs-model Dice: 0.7617
+  [Debug E10] L_pseudo effective pixels (weight>0.5): 0.9573
+[10/200] Loss: 0.5000 | L_total: 0.5000 | L_sup: 0.4815 | L_pseudo: 0.2606 | L_consist: 0.0135 | rampup: 0.0900 | conf_mask_ratio: 0.1528 | Dice: 0.5829 | LR: 1.00e-04 | 936s
+  -> Best model (Dice: 0.5829)
+[11/200] Loss: 0.4552 | L_total: 0.4552 | L_sup: 0.4375 | L_pseudo: 0.2089 | L_consist: 0.0146 | rampup: 0.1000 | conf_mask_ratio: 0.1190 | Dice: 0.5904 | LR: 1.00e-04 | 936s
+  -> Best model (Dice: 0.5904)
+[12/200] Loss: 0.4122 | L_total: 0.4122 | L_sup: 0.3954 | L_pseudo: 0.1683 | L_consist: 0.0152 | rampup: 0.1100 | conf_mask_ratio: 0.0894 | Dice: 0.6114 | LR: 1.00e-04 | 935s
+  -> Best model (Dice: 0.6114)
+[13/200] Loss: 0.3753 | L_total: 0.3753 | L_sup: 0.3590 | L_pseudo: 0.1434 | L_consist: 0.0153 | rampup: 0.1200 | conf_mask_ratio: 0.0710 | Dice: 0.5997 | LR: 9.99e-05 | 934s
+[14/200] Loss: 0.3475 | L_total: 0.3475 | L_sup: 0.3312 | L_pseudo: 0.1294 | L_consist: 0.0158 | rampup: 0.1300 | conf_mask_ratio: 0.0605 | Dice: 0.6030 | LR: 9.99e-05 | 936s
+[15/200] Loss: 0.3180 | L_total: 0.3180 | L_sup: 0.3022 | L_pseudo: 0.1144 | L_consist: 0.0156 | rampup: 0.1400 | conf_mask_ratio: 0.0514 | Dice: 0.6330 | LR: 9.98e-05 | 936s
+  -> Best model (Dice: 0.6330)
+[16/200] Loss: 0.3005 | L_total: 0.3005 | L_sup: 0.2849 | L_pseudo: 0.1046 | L_consist: 0.0155 | rampup: 0.1500 | conf_mask_ratio: 0.0453 | Dice: 0.6152 | LR: 9.98e-05 | 936s
+[17/200] Loss: 0.2832 | L_total: 0.2832 | L_sup: 0.2676 | L_pseudo: 0.0985 | L_consist: 0.0154 | rampup: 0.1600 | conf_mask_ratio: 0.0415 | Dice: 0.6267 | LR: 9.97e-05 | 935s
+[18/200] Loss: 0.2693 | L_total: 0.2693 | L_sup: 0.2535 | L_pseudo: 0.0932 | L_consist: 0.0158 | rampup: 0.1700 | conf_mask_ratio: 0.0381 | Dice: 0.6287 | LR: 9.96e-05 | 935s
+[19/200] Loss: 0.2566 | L_total: 0.2566 | L_sup: 0.2408 | L_pseudo: 0.0886 | L_consist: 0.0157 | rampup: 0.1800 | conf_mask_ratio: 0.0349 | Dice: 0.6475 | LR: 9.95e-05 | 934s
+  -> Best model (Dice: 0.6475)
+  [Debug E20] UEM confidence mean/std: 0.9623/0.0897
+  [Debug E20] ALP refined-vs-model Dice: 0.8664
+  [Debug E20] L_pseudo effective pixels (weight>0.5): 0.9964
+[20/200] Loss: 0.2404 | L_total: 0.2404 | L_sup: 0.2245 | L_pseudo: 0.0843 | L_consist: 0.0157 | rampup: 0.1900 | conf_mask_ratio: 0.0326 | Dice: 0.6631 | LR: 9.93e-05 | 935s
+  -> Best model (Dice: 0.6631)
+[21/200] Loss: 0.2306 | L_total: 0.2306 | L_sup: 0.2147 | L_pseudo: 0.0806 | L_consist: 0.0157 | rampup: 0.2000 | conf_mask_ratio: 0.0307 | Dice: 0.6154 | LR: 9.92e-05 | 936s
+[22/200] Loss: 0.2223 | L_total: 0.2223 | L_sup: 0.2061 | L_pseudo: 0.0780 | L_consist: 0.0161 | rampup: 0.2100 | conf_mask_ratio: 0.0284 | Dice: 0.6433 | LR: 9.90e-05 | 934s
+[23/200] Loss: 0.2143 | L_total: 0.2143 | L_sup: 0.1983 | L_pseudo: 0.0742 | L_consist: 0.0158 | rampup: 0.2200 | conf_mask_ratio: 0.0266 | Dice: 0.6548 | LR: 9.89e-05 | 935s
+[24/200] Loss: 0.2047 | L_total: 0.2047 | L_sup: 0.1884 | L_pseudo: 0.0718 | L_consist: 0.0160 | rampup: 0.2300 | conf_mask_ratio: 0.0255 | Dice: 0.6506 | LR: 9.87e-05 | 936s
+[25/200] Loss: 0.1974 | L_total: 0.1974 | L_sup: 0.1810 | L_pseudo: 0.0698 | L_consist: 0.0160 | rampup: 0.2400 | conf_mask_ratio: 0.0248 | Dice: 0.6468 | LR: 9.85e-05 | 936s
+[26/200] Loss: 0.1915 | L_total: 0.1915 | L_sup: 0.1749 | L_pseudo: 0.0679 | L_consist: 0.0164 | rampup: 0.2500 | conf_mask_ratio: 0.0234 | Dice: 0.6570 | LR: 9.83e-05 | 935s
+[27/200] Loss: 0.1855 | L_total: 0.1855 | L_sup: 0.1688 | L_pseudo: 0.0663 | L_consist: 0.0163 | rampup: 0.2600 | conf_mask_ratio: 0.0227 | Dice: 0.6429 | LR: 9.81e-05 | 934s
+[28/200] Loss: 0.1757 | L_total: 0.1757 | L_sup: 0.1587 | L_pseudo: 0.0639 | L_consist: 0.0167 | rampup: 0.2700 | conf_mask_ratio: 0.0209 | Dice: 0.6553 | LR: 9.78e-05 | 935s
+[29/200] Loss: 0.1713 | L_total: 0.1713 | L_sup: 0.1543 | L_pseudo: 0.0619 | L_consist: 0.0165 | rampup: 0.2800 | conf_mask_ratio: 0.0201 | Dice: 0.6579 | LR: 9.76e-05 | 935s
+  [Debug E30] UEM confidence mean/std: 0.9782/0.0648
+  [Debug E30] ALP refined-vs-model Dice: 0.8600
+  [Debug E30] L_pseudo effective pixels (weight>0.5): 0.9997
+[30/200] Loss: 0.1628 | L_total: 0.1628 | L_sup: 0.1457 | L_pseudo: 0.0603 | L_consist: 0.0167 | rampup: 0.2900 | conf_mask_ratio: 0.0191 | Dice: 0.6395 | LR: 9.73e-05 | 936s
+[31/200] Loss: 0.1577 | L_total: 0.1577 | L_sup: 0.1403 | L_pseudo: 0.0590 | L_consist: 0.0170 | rampup: 0.3000 | conf_mask_ratio: 0.0181 | Dice: 0.6543 | LR: 9.70e-05 | 934s
+[32/200] Loss: 0.1567 | L_total: 0.1567 | L_sup: 0.1393 | L_pseudo: 0.0584 | L_consist: 0.0168 | rampup: 0.3100 | conf_mask_ratio: 0.0181 | Dice: 0.6500 | LR: 9.68e-05 | 934s
+[33/200] Loss: 0.1491 | L_total: 0.1491 | L_sup: 0.1315 | L_pseudo: 0.0568 | L_consist: 0.0171 | rampup: 0.3200 | conf_mask_ratio: 0.0171 | Dice: 0.6447 | LR: 9.65e-05 | 934s
+[34/200] Loss: 0.1467 | L_total: 0.1467 | L_sup: 0.1289 | L_pseudo: 0.0564 | L_consist: 0.0171 | rampup: 0.3300 | conf_mask_ratio: 0.0168 | Dice: 0.6504 | LR: 9.62e-05 | 935s
+[35/200] Loss: 0.1396 | L_total: 0.1396 | L_sup: 0.1217 | L_pseudo: 0.0548 | L_consist: 0.0171 | rampup: 0.3400 | conf_mask_ratio: 0.0158 | Dice: 0.6498 | LR: 9.58e-05 | 934s
+[36/200] Loss: 0.1375 | L_total: 0.1375 | L_sup: 0.1194 | L_pseudo: 0.0544 | L_consist: 0.0173 | rampup: 0.3500 | conf_mask_ratio: 0.0155 | Dice: 0.6529 | LR: 9.55e-05 | 935s
+[37/200] Loss: 0.1337 | L_total: 0.1337 | L_sup: 0.1152 | L_pseudo: 0.0533 | L_consist: 0.0178 | rampup: 0.3600 | conf_mask_ratio: 0.0148 | Dice: 0.6538 | LR: 9.51e-05 | 934s
+[38/200] Loss: 0.1336 | L_total: 0.1336 | L_sup: 0.1152 | L_pseudo: 0.0523 | L_consist: 0.0175 | rampup: 0.3700 | conf_mask_ratio: 0.0147 | Dice: 0.6582 | LR: 9.48e-05 | 934s
+[39/200] Loss: 0.1272 | L_total: 0.1272 | L_sup: 0.1088 | L_pseudo: 0.0510 | L_consist: 0.0175 | rampup: 0.3800 | conf_mask_ratio: 0.0139 | Dice: 0.6496 | LR: 9.44e-05 | 935s
+  [Debug E40] UEM confidence mean/std: 0.9806/0.0620
+  [Debug E40] ALP refined-vs-model Dice: 0.9516
+  [Debug E40] L_pseudo effective pixels (weight>0.5): 0.9998
+[40/200] Loss: 0.1242 | L_total: 0.1242 | L_sup: 0.1056 | L_pseudo: 0.0505 | L_consist: 0.0176 | rampup: 0.3900 | conf_mask_ratio: 0.0136 | Dice: 0.6600 | LR: 9.40e-05 | 936s
+[41/200] Loss: 0.1207 | L_total: 0.1207 | L_sup: 0.1018 | L_pseudo: 0.0502 | L_consist: 0.0177 | rampup: 0.4000 | conf_mask_ratio: 0.0134 | Dice: 0.6613 | LR: 9.36e-05 | 934s
+[42/200] Loss: 0.1203 | L_total: 0.1203 | L_sup: 0.1013 | L_pseudo: 0.0493 | L_consist: 0.0178 | rampup: 0.4100 | conf_mask_ratio: 0.0128 | Dice: 0.6539 | LR: 9.32e-05 | 935s
+[43/200] Loss: 0.1159 | L_total: 0.1159 | L_sup: 0.0968 | L_pseudo: 0.0487 | L_consist: 0.0178 | rampup: 0.4200 | conf_mask_ratio: 0.0125 | Dice: 0.6590 | LR: 9.28e-05 | 934s
+[44/200] Loss: 0.1136 | L_total: 0.1136 | L_sup: 0.0944 | L_pseudo: 0.0480 | L_consist: 0.0177 | rampup: 0.4300 | conf_mask_ratio: 0.0122 | Dice: 0.6455 | LR: 9.24e-05 | 934s
+[45/200] Loss: 0.1100 | L_total: 0.1100 | L_sup: 0.0906 | L_pseudo: 0.0475 | L_consist: 0.0178 | rampup: 0.4400 | conf_mask_ratio: 0.0117 | Dice: 0.6551 | LR: 9.19e-05 | 935s
+[46/200] Loss: 0.1087 | L_total: 0.1087 | L_sup: 0.0892 | L_pseudo: 0.0470 | L_consist: 0.0179 | rampup: 0.4500 | conf_mask_ratio: 0.0115 | Dice: 0.6637 | LR: 9.15e-05 | 937s
+  -> Best model (Dice: 0.6637)
+[47/200] Loss: 0.1047 | L_total: 0.1047 | L_sup: 0.0852 | L_pseudo: 0.0457 | L_consist: 0.0179 | rampup: 0.4600 | conf_mask_ratio: 0.0109 | Dice: 0.6528 | LR: 9.10e-05 | 936s
+[48/200] Loss: 0.1044 | L_total: 0.1044 | L_sup: 0.0846 | L_pseudo: 0.0454 | L_consist: 0.0182 | rampup: 0.4700 | conf_mask_ratio: 0.0106 | Dice: 0.6497 | LR: 9.05e-05 | 935s
+[49/200] Loss: 0.1015 | L_total: 0.1015 | L_sup: 0.0817 | L_pseudo: 0.0449 | L_consist: 0.0181 | rampup: 0.4800 | conf_mask_ratio: 0.0107 | Dice: 0.6541 | LR: 9.01e-05 | 937s
+  [Debug E50] UEM confidence mean/std: 0.9837/0.0558
+  [Debug E50] ALP refined-vs-model Dice: 0.9247
+  [Debug E50] L_pseudo effective pixels (weight>0.5): 0.9998
+[50/200] Loss: 0.0970 | L_total: 0.0970 | L_sup: 0.0771 | L_pseudo: 0.0440 | L_consist: 0.0181 | rampup: 0.4900 | conf_mask_ratio: 0.0102 | Dice: 0.6462 | LR: 8.96e-05 | 938s
+[51/200] Loss: 0.0976 | L_total: 0.0976 | L_sup: 0.0775 | L_pseudo: 0.0441 | L_consist: 0.0181 | rampup: 0.5000 | conf_mask_ratio: 0.0101 | Dice: 0.6557 | LR: 8.91e-05 | 938s
+[52/200] Loss: 0.0970 | L_total: 0.0970 | L_sup: 0.0765 | L_pseudo: 0.0440 | L_consist: 0.0185 | rampup: 0.5100 | conf_mask_ratio: 0.0098 | Dice: 0.6498 | LR: 8.85e-05 | 938s
+[53/200] Loss: 0.0926 | L_total: 0.0926 | L_sup: 0.0722 | L_pseudo: 0.0430 | L_consist: 0.0184 | rampup: 0.5200 | conf_mask_ratio: 0.0096 | Dice: 0.6587 | LR: 8.80e-05 | 937s
+[54/200] Loss: 0.0920 | L_total: 0.0920 | L_sup: 0.0715 | L_pseudo: 0.0431 | L_consist: 0.0182 | rampup: 0.5300 | conf_mask_ratio: 0.0097 | Dice: 0.6451 | LR: 8.75e-05 | 938s
+[55/200] Loss: 0.0920 | L_total: 0.0920 | L_sup: 0.0715 | L_pseudo: 0.0422 | L_consist: 0.0182 | rampup: 0.5400 | conf_mask_ratio: 0.0092 | Dice: 0.6652 | LR: 8.69e-05 | 937s
+  -> Best model (Dice: 0.6652)
+[56/200] Loss: 0.0892 | L_total: 0.0892 | L_sup: 0.0686 | L_pseudo: 0.0417 | L_consist: 0.0183 | rampup: 0.5500 | conf_mask_ratio: 0.0090 | Dice: 0.6547 | LR: 8.64e-05 | 937s
+[57/200] Loss: 0.0888 | L_total: 0.0888 | L_sup: 0.0680 | L_pseudo: 0.0418 | L_consist: 0.0183 | rampup: 0.5600 | conf_mask_ratio: 0.0091 | Dice: 0.6567 | LR: 8.58e-05 | 938s
+[58/200] Loss: 0.0846 | L_total: 0.0846 | L_sup: 0.0639 | L_pseudo: 0.0409 | L_consist: 0.0181 | rampup: 0.5700 | conf_mask_ratio: 0.0087 | Dice: 0.6531 | LR: 8.52e-05 | 938s
+[59/200] Loss: 0.0863 | L_total: 0.0863 | L_sup: 0.0654 | L_pseudo: 0.0406 | L_consist: 0.0183 | rampup: 0.5800 | conf_mask_ratio: 0.0087 | Dice: 0.6476 | LR: 8.46e-05 | 938s
+  [Debug E60] UEM confidence mean/std: 0.9829/0.0586
+  [Debug E60] ALP refined-vs-model Dice: 0.9616
+  [Debug E60] L_pseudo effective pixels (weight>0.5): 0.9997
+[60/200] Loss: 0.0836 | L_total: 0.0836 | L_sup: 0.0624 | L_pseudo: 0.0403 | L_consist: 0.0185 | rampup: 0.5900 | conf_mask_ratio: 0.0083 | Dice: 0.6466 | LR: 8.40e-05 | 940s
+[61/200] Loss: 0.0824 | L_total: 0.0824 | L_sup: 0.0612 | L_pseudo: 0.0399 | L_consist: 0.0185 | rampup: 0.6000 | conf_mask_ratio: 0.0082 | Dice: 0.6575 | LR: 8.34e-05 | 937s
+[62/200] Loss: 0.0807 | L_total: 0.0807 | L_sup: 0.0593 | L_pseudo: 0.0399 | L_consist: 0.0186 | rampup: 0.6100 | conf_mask_ratio: 0.0081 | Dice: 0.6459 | LR: 8.28e-05 | 938s
+[63/200] Loss: 0.0805 | L_total: 0.0805 | L_sup: 0.0590 | L_pseudo: 0.0393 | L_consist: 0.0186 | rampup: 0.6200 | conf_mask_ratio: 0.0080 | Dice: 0.6590 | LR: 8.22e-05 | 938s
+[64/200] Loss: 0.0790 | L_total: 0.0790 | L_sup: 0.0574 | L_pseudo: 0.0391 | L_consist: 0.0186 | rampup: 0.6300 | conf_mask_ratio: 0.0078 | Dice: 0.6525 | LR: 8.15e-05 | 938s
+[65/200] Loss: 0.0764 | L_total: 0.0764 | L_sup: 0.0548 | L_pseudo: 0.0383 | L_consist: 0.0187 | rampup: 0.6400 | conf_mask_ratio: 0.0076 | Dice: 0.6523 | LR: 8.09e-05 | 937s
+[66/200] Loss: 0.0750 | L_total: 0.0750 | L_sup: 0.0535 | L_pseudo: 0.0379 | L_consist: 0.0185 | rampup: 0.6500 | conf_mask_ratio: 0.0075 | Dice: 0.6495 | LR: 8.03e-05 | 936s
+[67/200] Loss: 0.0748 | L_total: 0.0748 | L_sup: 0.0532 | L_pseudo: 0.0376 | L_consist: 0.0184 | rampup: 0.6600 | conf_mask_ratio: 0.0072 | Dice: 0.6628 | LR: 7.96e-05 | 936s
+[68/200] Loss: 0.0748 | L_total: 0.0748 | L_sup: 0.0529 | L_pseudo: 0.0374 | L_consist: 0.0185 | rampup: 0.6700 | conf_mask_ratio: 0.0072 | Dice: 0.6594 | LR: 7.89e-05 | 936s
+[69/200] Loss: 0.0740 | L_total: 0.0740 | L_sup: 0.0521 | L_pseudo: 0.0371 | L_consist: 0.0185 | rampup: 0.6800 | conf_mask_ratio: 0.0070 | Dice: 0.6552 | LR: 7.83e-05 | 936s
+  [Debug E70] UEM confidence mean/std: 0.9854/0.0529
+  [Debug E70] ALP refined-vs-model Dice: 0.9197
+  [Debug E70] L_pseudo effective pixels (weight>0.5): 0.9999
+[70/200] Loss: 0.0714 | L_total: 0.0714 | L_sup: 0.0493 | L_pseudo: 0.0367 | L_consist: 0.0187 | rampup: 0.6900 | conf_mask_ratio: 0.0069 | Dice: 0.6445 | LR: 7.76e-05 | 938s
+[71/200] Loss: 0.0701 | L_total: 0.0701 | L_sup: 0.0481 | L_pseudo: 0.0362 | L_consist: 0.0186 | rampup: 0.7000 | conf_mask_ratio: 0.0067 | Dice: 0.6486 | LR: 7.69e-05 | 936s
+[72/200] Loss: 0.0701 | L_total: 0.0701 | L_sup: 0.0480 | L_pseudo: 0.0361 | L_consist: 0.0185 | rampup: 0.7100 | conf_mask_ratio: 0.0067 | Dice: 0.6605 | LR: 7.62e-05 | 938s
+[73/200] Loss: 0.0706 | L_total: 0.0706 | L_sup: 0.0482 | L_pseudo: 0.0359 | L_consist: 0.0190 | rampup: 0.7200 | conf_mask_ratio: 0.0064 | Dice: 0.6539 | LR: 7.55e-05 | 938s
+[74/200] Loss: 0.0675 | L_total: 0.0675 | L_sup: 0.0453 | L_pseudo: 0.0356 | L_consist: 0.0184 | rampup: 0.7300 | conf_mask_ratio: 0.0065 | Dice: 0.6545 | LR: 7.48e-05 | 939s
+[75/200] Loss: 0.0677 | L_total: 0.0677 | L_sup: 0.0454 | L_pseudo: 0.0351 | L_consist: 0.0186 | rampup: 0.7400 | conf_mask_ratio: 0.0064 | Dice: 0.6645 | LR: 7.41e-05 | 938s
+[76/200] Loss: 0.0654 | L_total: 0.0654 | L_sup: 0.0431 | L_pseudo: 0.0347 | L_consist: 0.0186 | rampup: 0.7500 | conf_mask_ratio: 0.0063 | Dice: 0.6533 | LR: 7.33e-05 | 938s
+[77/200] Loss: 0.0672 | L_total: 0.0672 | L_sup: 0.0447 | L_pseudo: 0.0346 | L_consist: 0.0186 | rampup: 0.7600 | conf_mask_ratio: 0.0062 | Dice: 0.6571 | LR: 7.26e-05 | 937s
+[78/200] Loss: 0.0650 | L_total: 0.0650 | L_sup: 0.0427 | L_pseudo: 0.0338 | L_consist: 0.0187 | rampup: 0.7700 | conf_mask_ratio: 0.0059 | Dice: 0.6524 | LR: 7.19e-05 | 937s
+[79/200] Loss: 0.0622 | L_total: 0.0622 | L_sup: 0.0396 | L_pseudo: 0.0336 | L_consist: 0.0189 | rampup: 0.7800 | conf_mask_ratio: 0.0059 | Dice: 0.6550 | LR: 7.11e-05 | 937s
+  [Debug E80] UEM confidence mean/std: 0.9857/0.0517
+  [Debug E80] ALP refined-vs-model Dice: 0.9104
+  [Debug E80] L_pseudo effective pixels (weight>0.5): 0.9999
+[80/200] Loss: 0.0632 | L_total: 0.0632 | L_sup: 0.0407 | L_pseudo: 0.0334 | L_consist: 0.0186 | rampup: 0.7900 | conf_mask_ratio: 0.0058 | Dice: 0.6611 | LR: 7.04e-05 | 948s
+[81/200] Loss: 0.0623 | L_total: 0.0623 | L_sup: 0.0398 | L_pseudo: 0.0328 | L_consist: 0.0186 | rampup: 0.8000 | conf_mask_ratio: 0.0056 | Dice: 0.6647 | LR: 6.96e-05 | 955s
+[82/200] Loss: 0.0603 | L_total: 0.0603 | L_sup: 0.0378 | L_pseudo: 0.0325 | L_consist: 0.0187 | rampup: 0.8100 | conf_mask_ratio: 0.0055 | Dice: 0.6768 | LR: 6.89e-05 | 955s
+  -> Best model (Dice: 0.6768)
+[83/200] Loss: 0.0592 | L_total: 0.0592 | L_sup: 0.0368 | L_pseudo: 0.0322 | L_consist: 0.0185 | rampup: 0.8200 | conf_mask_ratio: 0.0055 | Dice: 0.6596 | LR: 6.81e-05 | 955s
+[84/200] Loss: 0.0605 | L_total: 0.0605 | L_sup: 0.0378 | L_pseudo: 0.0322 | L_consist: 0.0187 | rampup: 0.8300 | conf_mask_ratio: 0.0055 | Dice: 0.6537 | LR: 6.73e-05 | 954s
+[85/200] Loss: 0.0584 | L_total: 0.0584 | L_sup: 0.0360 | L_pseudo: 0.0317 | L_consist: 0.0183 | rampup: 0.8400 | conf_mask_ratio: 0.0053 | Dice: 0.6597 | LR: 6.66e-05 | 955s
+[86/200] Loss: 0.0579 | L_total: 0.0579 | L_sup: 0.0353 | L_pseudo: 0.0315 | L_consist: 0.0185 | rampup: 0.8500 | conf_mask_ratio: 0.0053 | Dice: 0.6595 | LR: 6.58e-05 | 953s
+[87/200] Loss: 0.0588 | L_total: 0.0588 | L_sup: 0.0359 | L_pseudo: 0.0318 | L_consist: 0.0185 | rampup: 0.8600 | conf_mask_ratio: 0.0053 | Dice: 0.6598 | LR: 6.50e-05 | 955s
+[88/200] Loss: 0.0564 | L_total: 0.0564 | L_sup: 0.0338 | L_pseudo: 0.0309 | L_consist: 0.0183 | rampup: 0.8700 | conf_mask_ratio: 0.0051 | Dice: 0.6570 | LR: 6.42e-05 | 957s
+[89/200] Loss: 0.0571 | L_total: 0.0571 | L_sup: 0.0344 | L_pseudo: 0.0309 | L_consist: 0.0183 | rampup: 0.8800 | conf_mask_ratio: 0.0051 | Dice: 0.6646 | LR: 6.34e-05 | 957s
+  [Debug E90] UEM confidence mean/std: 0.9891/0.0461
+  [Debug E90] ALP refined-vs-model Dice: 0.9189
+  [Debug E90] L_pseudo effective pixels (weight>0.5): 0.9999
+[90/200] Loss: 0.0551 | L_total: 0.0551 | L_sup: 0.0324 | L_pseudo: 0.0303 | L_consist: 0.0186 | rampup: 0.8900 | conf_mask_ratio: 0.0049 | Dice: 0.6596 | LR: 6.27e-05 | 955s
+[91/200] Loss: 0.0539 | L_total: 0.0539 | L_sup: 0.0312 | L_pseudo: 0.0302 | L_consist: 0.0182 | rampup: 0.9000 | conf_mask_ratio: 0.0049 | Dice: 0.6672 | LR: 6.19e-05 | 939s
+[92/200] Loss: 0.0547 | L_total: 0.0547 | L_sup: 0.0319 | L_pseudo: 0.0298 | L_consist: 0.0185 | rampup: 0.9100 | conf_mask_ratio: 0.0048 | Dice: 0.6642 | LR: 6.11e-05 | 936s
+[93/200] Loss: 0.0531 | L_total: 0.0531 | L_sup: 0.0302 | L_pseudo: 0.0295 | L_consist: 0.0187 | rampup: 0.9200 | conf_mask_ratio: 0.0047 | Dice: 0.6600 | LR: 6.03e-05 | 937s
+[94/200] Loss: 0.0531 | L_total: 0.0531 | L_sup: 0.0301 | L_pseudo: 0.0294 | L_consist: 0.0185 | rampup: 0.9300 | conf_mask_ratio: 0.0047 | Dice: 0.6646 | LR: 5.95e-05 | 938s
+[95/200] Loss: 0.0529 | L_total: 0.0529 | L_sup: 0.0299 | L_pseudo: 0.0294 | L_consist: 0.0183 | rampup: 0.9400 | conf_mask_ratio: 0.0046 | Dice: 0.6605 | LR: 5.86e-05 | 938s
+[96/200] Loss: 0.0529 | L_total: 0.0529 | L_sup: 0.0301 | L_pseudo: 0.0289 | L_consist: 0.0182 | rampup: 0.9500 | conf_mask_ratio: 0.0045 | Dice: 0.6685 | LR: 5.78e-05 | 936s
+[97/200] Loss: 0.0508 | L_total: 0.0508 | L_sup: 0.0279 | L_pseudo: 0.0286 | L_consist: 0.0184 | rampup: 0.9600 | conf_mask_ratio: 0.0044 | Dice: 0.6619 | LR: 5.70e-05 | 938s
+[98/200] Loss: 0.0510 | L_total: 0.0510 | L_sup: 0.0280 | L_pseudo: 0.0286 | L_consist: 0.0183 | rampup: 0.9700 | conf_mask_ratio: 0.0044 | Dice: 0.6701 | LR: 5.62e-05 | 937s
+[99/200] Loss: 0.0516 | L_total: 0.0516 | L_sup: 0.0287 | L_pseudo: 0.0282 | L_consist: 0.0183 | rampup: 0.9800 | conf_mask_ratio: 0.0043 | Dice: 0.6602 | LR: 5.54e-05 | 937s
+  [Debug E100] UEM confidence mean/std: 0.9875/0.0488
+  [Debug E100] ALP refined-vs-model Dice: 0.9696
+  [Debug E100] L_pseudo effective pixels (weight>0.5): 0.9999
+[100/200] Loss: 0.0488 | L_total: 0.0488 | L_sup: 0.0258 | L_pseudo: 0.0278 | L_consist: 0.0184 | rampup: 0.9900 | conf_mask_ratio: 0.0042 | Dice: 0.6639 | LR: 5.46e-05 | 939s
+[101/200] Loss: 0.0491 | L_total: 0.0491 | L_sup: 0.0261 | L_pseudo: 0.0277 | L_consist: 0.0183 | rampup: 1.0000 | conf_mask_ratio: 0.0042 | Dice: 0.6713 | LR: 5.38e-05 | 938s
+[102/200] Loss: 0.0498 | L_total: 0.0498 | L_sup: 0.0268 | L_pseudo: 0.0277 | L_consist: 0.0183 | rampup: 1.0000 | conf_mask_ratio: 0.0042 | Dice: 0.6635 | LR: 5.30e-05 | 938s
+[103/200] Loss: 0.0478 | L_total: 0.0478 | L_sup: 0.0249 | L_pseudo: 0.0276 | L_consist: 0.0182 | rampup: 1.0000 | conf_mask_ratio: 0.0042 | Dice: 0.6637 | LR: 5.21e-05 | 935s
+[104/200] Loss: 0.0476 | L_total: 0.0476 | L_sup: 0.0250 | L_pseudo: 0.0274 | L_consist: 0.0178 | rampup: 1.0000 | conf_mask_ratio: 0.0042 | Dice: 0.6662 | LR: 5.13e-05 | 936s
+[105/200] Loss: 0.0473 | L_total: 0.0473 | L_sup: 0.0245 | L_pseudo: 0.0274 | L_consist: 0.0181 | rampup: 1.0000 | conf_mask_ratio: 0.0041 | Dice: 0.6705 | LR: 5.05e-05 | 936s
+[106/200] Loss: 0.0466 | L_total: 0.0466 | L_sup: 0.0240 | L_pseudo: 0.0270 | L_consist: 0.0182 | rampup: 1.0000 | conf_mask_ratio: 0.0040 | Dice: 0.6729 | LR: 4.97e-05 | 937s
+[107/200] Loss: 0.0467 | L_total: 0.0467 | L_sup: 0.0243 | L_pseudo: 0.0267 | L_consist: 0.0181 | rampup: 1.0000 | conf_mask_ratio: 0.0039 | Dice: 0.6603 | LR: 4.89e-05 | 937s
+[108/200] Loss: 0.0456 | L_total: 0.0456 | L_sup: 0.0232 | L_pseudo: 0.0268 | L_consist: 0.0181 | rampup: 1.0000 | conf_mask_ratio: 0.0039 | Dice: 0.6673 | LR: 4.80e-05 | 938s
+[109/200] Loss: 0.0449 | L_total: 0.0449 | L_sup: 0.0227 | L_pseudo: 0.0263 | L_consist: 0.0180 | rampup: 1.0000 | conf_mask_ratio: 0.0039 | Dice: 0.6616 | LR: 4.72e-05 | 938s
+  [Debug E110] UEM confidence mean/std: 0.9923/0.0377
+  [Debug E110] ALP refined-vs-model Dice: 0.9125
+  [Debug E110] L_pseudo effective pixels (weight>0.5): 0.9999
+[110/200] Loss: 0.0439 | L_total: 0.0439 | L_sup: 0.0220 | L_pseudo: 0.0261 | L_consist: 0.0179 | rampup: 1.0000 | conf_mask_ratio: 0.0038 | Dice: 0.6661 | LR: 4.64e-05 | 938s
+[111/200] Loss: 0.0435 | L_total: 0.0435 | L_sup: 0.0215 | L_pseudo: 0.0260 | L_consist: 0.0178 | rampup: 1.0000 | conf_mask_ratio: 0.0038 | Dice: 0.6628 | LR: 4.56e-05 | 937s
+[112/200] Loss: 0.0437 | L_total: 0.0437 | L_sup: 0.0217 | L_pseudo: 0.0260 | L_consist: 0.0179 | rampup: 1.0000 | conf_mask_ratio: 0.0038 | Dice: 0.6636 | LR: 4.48e-05 | 937s
+[113/200] Loss: 0.0437 | L_total: 0.0437 | L_sup: 0.0216 | L_pseudo: 0.0261 | L_consist: 0.0182 | rampup: 1.0000 | conf_mask_ratio: 0.0038 | Dice: 0.6635 | LR: 4.40e-05 | 937s
+[114/200] Loss: 0.0424 | L_total: 0.0424 | L_sup: 0.0207 | L_pseudo: 0.0257 | L_consist: 0.0177 | rampup: 1.0000 | conf_mask_ratio: 0.0037 | Dice: 0.6640 | LR: 4.32e-05 | 936s
+[115/200] Loss: 0.0421 | L_total: 0.0421 | L_sup: 0.0205 | L_pseudo: 0.0256 | L_consist: 0.0177 | rampup: 1.0000 | conf_mask_ratio: 0.0037 | Dice: 0.6635 | LR: 4.24e-05 | 936s
+[116/200] Loss: 0.0426 | L_total: 0.0426 | L_sup: 0.0210 | L_pseudo: 0.0256 | L_consist: 0.0177 | rampup: 1.0000 | conf_mask_ratio: 0.0037 | Dice: 0.6676 | LR: 4.15e-05 | 936s
+[117/200] Loss: 0.0408 | L_total: 0.0408 | L_sup: 0.0193 | L_pseudo: 0.0254 | L_consist: 0.0176 | rampup: 1.0000 | conf_mask_ratio: 0.0036 | Dice: 0.6653 | LR: 4.07e-05 | 937s
+[118/200] Loss: 0.0405 | L_total: 0.0405 | L_sup: 0.0191 | L_pseudo: 0.0251 | L_consist: 0.0178 | rampup: 1.0000 | conf_mask_ratio: 0.0035 | Dice: 0.6638 | LR: 3.99e-05 | 936s
+[119/200] Loss: 0.0400 | L_total: 0.0400 | L_sup: 0.0187 | L_pseudo: 0.0251 | L_consist: 0.0176 | rampup: 1.0000 | conf_mask_ratio: 0.0036 | Dice: 0.6588 | LR: 3.91e-05 | 936s
+  [Debug E120] UEM confidence mean/std: 0.9902/0.0438
+  [Debug E120] ALP refined-vs-model Dice: 0.9210
+  [Debug E120] L_pseudo effective pixels (weight>0.5): 1.0000
+[120/200] Loss: 0.0396 | L_total: 0.0396 | L_sup: 0.0182 | L_pseudo: 0.0252 | L_consist: 0.0176 | rampup: 1.0000 | conf_mask_ratio: 0.0035 | Dice: 0.6678 | LR: 3.83e-05 | 938s
+[121/200] Loss: 0.0401 | L_total: 0.0401 | L_sup: 0.0189 | L_pseudo: 0.0251 | L_consist: 0.0174 | rampup: 1.0000 | conf_mask_ratio: 0.0035 | Dice: 0.6661 | LR: 3.76e-05 | 936s
+[122/200] Loss: 0.0388 | L_total: 0.0388 | L_sup: 0.0176 | L_pseudo: 0.0247 | L_consist: 0.0177 | rampup: 1.0000 | conf_mask_ratio: 0.0035 | Dice: 0.6712 | LR: 3.68e-05 | 935s
+
+Early stopping at epoch 122 (no improvement for 40 epochs)
+
+Done. Best Dice: 0.6768 | Saved to: experiments/word/0313_2035_ua_mambaseg/checkpoints

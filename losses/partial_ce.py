@@ -3,6 +3,7 @@ Partial Cross-Entropy Loss for scribble supervision.
 
 Only computes loss on pixels that have valid scribble annotations
 (i.e., where label != ignore_index). Unlabeled pixels are excluded.
+Supports per-class weighting to up-weight small/hard organs.
 """
 
 import torch
@@ -15,12 +16,13 @@ class PartialCrossEntropyLoss(nn.Module):
 
     Args:
         ignore_index: Label value for unlabeled pixels (default 255).
+        class_weights: Optional float tensor of shape [num_classes] for class weighting.
     """
 
-    def __init__(self, ignore_index: int = 255):
+    def __init__(self, ignore_index: int = 255, class_weights: torch.Tensor = None):
         super().__init__()
         self.ignore_index = ignore_index
-        self.ce = nn.CrossEntropyLoss(ignore_index=ignore_index, reduction='mean')
+        self.register_buffer('class_weights', class_weights)
 
     def forward(self, pred: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
         """Compute partial cross-entropy.
@@ -39,4 +41,21 @@ class PartialCrossEntropyLoss(nn.Module):
         if mask.sum() == 0:
             return torch.tensor(0.0, device=pred.device, requires_grad=True)
 
-        return self.ce(pred, target)
+        if self.class_weights is not None:
+            cls_w = self.class_weights.to(pred.device)
+            # Gather only valid pixels so NO out-of-range target ever reaches F.cross_entropy.
+            B, C, H, W = pred.shape
+            pred_flat = pred.float().permute(0, 2, 3, 1).reshape(-1, C)  # [B*H*W, C]
+            target_flat = target.reshape(-1)                              # [B*H*W]
+            valid = mask.reshape(-1)                                       # bool [B*H*W]
+            if not valid.any():
+                return torch.tensor(0.0, device=pred.device, requires_grad=True)
+            valid_pred   = pred_flat[valid]       # [N, C], only labeled pixels
+            valid_target = target_flat[valid]     # [N], values in [0, C-1]
+            valid_cls_w  = cls_w[valid_target]    # [N]
+            ce_per_px = F.cross_entropy(valid_pred, valid_target, reduction='none')  # [N]
+            loss = (ce_per_px * valid_cls_w).mean()
+        else:
+            loss = F.cross_entropy(pred, target, ignore_index=self.ignore_index, reduction='mean')
+
+        return loss

@@ -1,0 +1,21 @@
+Device: cuda
+Model: ua_mambaseg | Params: 27.14M | Supervision: scribble
+[WORDDatasetH5] train: 100 vols, 20115 slices (lazy)
+[WORDDatasetH5] Scanning for small-organ slices (esophagus=7, adrenal=12)...
+[WORDDatasetH5] Esophagus slices: 2608 → 15648 (×6)
+[WORDDatasetH5] Adrenal-only slices: 1511 → 3022 (×2)
+[WORDDatasetH5] Total train samples: 34666
+[WORDDatasetH5] val: 20 vols, 4103 slices (lazy)
+Train: 34666 samples | Val: 4103 samples
+AMP (mixed precision) enabled
+Gradient accumulation: 2 steps (effective batch = 16)
+[Verify mode] Running 3 epochs only
+
+============================================================
+Training 0319_1950_ua_mambaseg for 3 epochs
+Early stopping patience: 40 epochs
+============================================================
+
+[ALP] affinity mean=0.000434 std=0.000314 max=0.0155 (uniform_baseline=0.000434)
+[1/3] Loss: 8.5157 | L_total: 8.5157 | L_sup: 8.5116 | L_pseudo: 1.8960 | L_consist: 0.0041 | rampup: 0.0000 | conf_mask_ratio: 0.0189 | Dice: 0.0456 | LR: 8.72e-06 | 1579s
+  -> Best model (Dice: 0.0456)

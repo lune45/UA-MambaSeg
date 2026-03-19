@@ -6,12 +6,13 @@ Operates at 1/4 resolution for efficiency. The propagated labels are then
 fused with model predictions using confidence weighting from UEM.
 
 Pipeline:
-    1. Compute pairwise affinity matrix from encoder features
-    2. Propagate known scribble labels via affinity
+    1. Compute pairwise affinity matrix from encoder features (L2-normalized)
+    2. Propagate known scribble labels via multi-step affinity walk
     3. Upsample to full resolution
-    4. Fuse with model prediction using confidence weights
+    4. Fuse with model prediction using confidence-capped weighting
 """
 
+import random
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -24,6 +25,9 @@ class AffinityLabelPropagation(nn.Module):
         temperature: Softmax temperature for affinity sharpening (lower = sharper).
         num_classes: Number of segmentation classes.
         ignore_index: Label for unlabeled pixels.
+        propagation_steps: Number of graph walk steps for label diffusion.
+        conf_cap: Maximum confidence value used in fusion (ensures propagation
+                  always contributes at least (1 - conf_cap) weight).
     """
 
     def __init__(
@@ -31,11 +35,16 @@ class AffinityLabelPropagation(nn.Module):
         temperature: float = 0.1,
         num_classes: int = 17,
         ignore_index: int = 255,
+        propagation_steps: int = 3,
+        conf_cap: float = 0.7,
     ):
         super().__init__()
         self.temperature = temperature
         self.num_classes = num_classes
         self.ignore_index = ignore_index
+        self.propagation_steps = propagation_steps
+        self.conf_cap = conf_cap
+        self._debug_counter = 0
 
     def forward(
         self,
@@ -57,9 +66,16 @@ class AffinityLabelPropagation(nn.Module):
         """
         B, C, h, w = features.shape
         _, _, H, W = model_pred.shape
+
+        # Subsample features to at most alp_size×alp_size to limit A=[B,N,N] memory.
+        # 32×32→32MB, 48×48→72MB, 64×64→536MB. 48×48 balances resolution vs memory.
+        alp_size = min(h, w, 48)
+        if h != alp_size or w != alp_size:
+            features = F.adaptive_avg_pool2d(features, (alp_size, alp_size))
+            h, w = alp_size, alp_size
         N = h * w
 
-        # Downsample scribble to feature resolution
+        # Downsample scribble to ALP resolution
         scribble_down = F.interpolate(
             scribble_labels.unsqueeze(1).float(),
             size=(h, w),
@@ -69,28 +85,63 @@ class AffinityLabelPropagation(nn.Module):
         # Convert scribble to one-hot at feature resolution
         scribble_onehot = self._to_onehot(scribble_down, h, w)  # [B, num_classes, h, w]
 
-        # Feature normalization and affinity
-        F_norm = F.normalize(features.reshape(B, C, N), dim=1)  # [B, C, N]
-        A = torch.bmm(F_norm.transpose(1, 2), F_norm)  # [B, N, N]
-        A = F.softmax(A / self.temperature, dim=-1)
+        # Always use float32 for affinity and propagation to prevent fp16 underflow.
+        # Under AMP, encoder features may be fp16; multi-step bmm on sparse scribble
+        # signals can underflow to zero, causing NaN in the subsequent normalization.
+        feat_fp32 = features.float().reshape(B, C, N)
+        F_norm = F.normalize(feat_fp32, dim=1)  # [B, C, N]
+        A_raw = torch.bmm(F_norm.transpose(1, 2), F_norm)  # [B, N, N] cosine sim in [-1,1]
+        A = F.softmax(A_raw / self.temperature, dim=-1)  # fp32
 
-        # Propagate labels through affinity
+        # Occasional diagnostic print to detect affinity matrix degeneracy
+        self._debug_counter += 1
+        if self._debug_counter % 10000 == 1:
+            with torch.no_grad():
+                a_mean = A.mean().item()
+                a_std = A.std().item()
+                a_max = A.max().item()
+                print(f"[ALP] affinity mean={a_mean:.6f} std={a_std:.6f} max={a_max:.4f} "
+                      f"(uniform_baseline={1.0/N:.6f})")
+
+        # Multi-step label propagation in fp32 (prevents underflow with sparse scribbles)
         scribble_flat = scribble_onehot.reshape(B, self.num_classes, N).float()
-        propagated = torch.bmm(scribble_flat, A)  # [B, num_classes, N]
+        propagated = scribble_flat
+        for _ in range(self.propagation_steps):
+            propagated = torch.bmm(propagated, A)  # [B, num_classes, N], fp32
+
         propagated = propagated.reshape(B, self.num_classes, h, w)
 
-        # Normalize propagated labels
-        prop_sum = propagated.sum(dim=1, keepdim=True).clamp(min=1e-8)
-        propagated = propagated / prop_sum
+        # Detect pixels where NO scribble signal reached (all classes sum to ~0).
+        # This happens when: (a) scribble was empty in this batch, or (b) tiny-organ
+        # scribbles vanished after downsampling (e.g. esophagus at 32×32).
+        # At these pixels ALP has nothing useful to say → mark them to use model_pred.
+        prop_sum = propagated.sum(dim=1, keepdim=True)  # [B, 1, h, w]
+        has_signal = (prop_sum > 1e-5).float()          # 1 where ALP has signal, 0 elsewhere
+
+        # Normalize only where signal exists; leave zero-signal positions as-is
+        propagated = propagated / prop_sum.clamp(min=1e-6)
 
         # Upsample to full resolution
         propagated = F.interpolate(
             propagated, size=(H, W), mode='bilinear', align_corners=False
         )
+        has_signal_up = F.interpolate(
+            has_signal, size=(H, W), mode='nearest'
+        )  # [B, 1, H, W], 1 = ALP has signal
 
-        # Confidence-weighted fusion
-        conf = confidence.unsqueeze(1)  # [B, 1, H, W]
-        final_pseudo = conf * model_pred + (1.0 - conf) * propagated
+        # Cast model_pred to float32 and sanitize NaN/inf.
+        model_pred_fp32 = model_pred.float().nan_to_num(nan=1.0 / self.num_classes, posinf=1.0, neginf=0.0)
+
+        # Bypass ALP for esophagus(7) and adrenal(12): use model prediction directly
+        propagated[:, 7, :, :] = model_pred_fp32[:, 7, :, :]
+        propagated[:, 12, :, :] = model_pred_fp32[:, 12, :, :]
+
+        # Cap confidence so propagation contributes >= (1 - conf_cap) weight WHERE it has signal.
+        # Where ALP has NO signal, always fall back 100% to model_pred.
+        conf_capped = confidence.float().unsqueeze(1).clamp(max=self.conf_cap)  # [B, 1, H, W]
+        alp_weight = (1.0 - conf_capped) * has_signal_up   # 0 where ALP has no signal
+        model_weight = 1.0 - alp_weight
+        final_pseudo = model_weight * model_pred_fp32 + alp_weight * propagated
 
         return final_pseudo
 

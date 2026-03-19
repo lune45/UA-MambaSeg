@@ -3,6 +3,7 @@ Confidence-Weighted Cross-Entropy Loss for pseudo-label supervision.
 
 Each pixel's loss is weighted by its confidence score from UEM.
 Higher confidence → higher weight → more influence on training.
+Supports per-class weighting to up-weight small/hard organs.
 """
 
 import torch
@@ -15,11 +16,13 @@ class WeightedCrossEntropyLoss(nn.Module):
 
     Args:
         num_classes: Number of segmentation classes.
+        class_weights: Optional float tensor of shape [num_classes] for class weighting.
     """
 
-    def __init__(self, num_classes: int = 17):
+    def __init__(self, num_classes: int = 17, class_weights: torch.Tensor = None):
         super().__init__()
         self.num_classes = num_classes
+        self.register_buffer('class_weights', class_weights)
 
     def forward(
         self,
@@ -41,9 +44,22 @@ class WeightedCrossEntropyLoss(nn.Module):
         assert target.dim() == 3, f"Expected 3D target, got {target.shape}"
         assert weight_map.dim() == 3, f"Expected 3D weight_map, got {weight_map.shape}"
 
-        ce_unreduced = F.cross_entropy(
-            pred, target, reduction='none'
-        )  # [B, H, W]
+        # Clamp target defensively: pseudo_target is argmax but fp16 NaN → undefined index
+        C = pred.shape[1]
+        invalid = (target < 0) | (target >= C)
+        if invalid.any():
+            import warnings
+            bad = target[invalid].unique().tolist()
+            warnings.warn(f"[WeightedCE] {invalid.sum()} invalid targets found: {bad}. Clamping.")
+            target = target.clamp(0, C - 1)
+
+        # Use float32 to avoid fp16 overflow/NaN under AMP; target is argmax in [0, C-1]
+        ce_unreduced = F.cross_entropy(pred.float(), target, reduction='none')  # [B, H, W]
+
+        # Apply class weight per pixel manually (safe indexing, no ignore_index conflict)
+        if self.class_weights is not None:
+            cls_w = self.class_weights.to(pred.device)
+            ce_unreduced = ce_unreduced * cls_w[target]
 
         weighted_loss = ce_unreduced * weight_map
 

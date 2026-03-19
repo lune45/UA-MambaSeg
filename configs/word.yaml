@@ -1,6 +1,6 @@
 model:
   name: UA-MambaSeg
-  encoder_channels: [96, 192, 384, 768]
+  encoder_channels: [64, 128, 256, 512]
   num_classes: 17          # 16 organs + background
   drop_rate: 0.1
   input_size: [256, 256]
@@ -8,29 +8,38 @@ model:
 training:
   seed: 42
   optimizer: AdamW
-  lr: 5.0e-5
+  lr: 8.0e-5                 # 1e-4→8e-5: 略降学习率，减缓plateau后过拟合
   weight_decay: 1.0e-4
   scheduler: CosineAnnealingLR
   warmup_epochs: 10
-  total_epochs: 300
-  batch_size: 4
+  total_epochs: 200
+  batch_size: 8
+  gradient_accumulation_steps: 2   # effective batch size = 8 * 2 = 16
   num_workers: 4
   pin_memory: true
   amp: true
 
 loss:
-  lambda_pseudo_max: 0.5
-  lambda_consist: 0.5
+  lambda_pseudo_max: 0.6      # 0.5→0.6: 增强伪标签权重，当前ALP refined-vs-model Dice仍偏高
+  lambda_consist: 1.0
   rampup_epochs: 100
-  confidence_threshold: 0.8
+  confidence_threshold: 0.65
   affinity_temperature: 0.1
+  consist_low: 0.2
+  consist_high: 0.8
+  pseudo_conf_low: 0.55       # 0.6→0.55: 放宽L_pseudo参与门槛，增加有效像素
+  pseudo_conf_high: 0.8
+  pseudo_soft_weight: 0.5
 
 augmentation:
-  random_flip: true
+  random_flip: true         # p=0.5 horizontal + vertical (each independent)
   random_rotation: [-15, 15]
-  random_scale: [0.8, 1.2]
+  rotation_prob: 0.3
+  random_scale: [0.85, 1.15]
+  scale_prob: 0.3
   elastic_deform: true
-  normalize: true          # per-volume z-score
+  elastic_prob: 0.3
+  normalize: true           # per-volume z-score
 
 data:
   dataset: WORD

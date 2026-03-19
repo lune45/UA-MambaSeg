@@ -205,74 +205,88 @@ def validate(model, loader, num_classes, device):
 
 
 def train_one_epoch_scribble(model, loader, criterion, optimizer, epoch, device,
-                             logger, global_step, scaler=None):
+                             logger, global_step, scaler=None, accum_steps=1):
     """Train with scribble supervision (UA-MambaSeg / U-Net partial CE)."""
     model.train()
     total_loss = 0.0
     loss_comp = {}
     use_amp = scaler is not None
 
-    for batch in loader:
+    optimizer.zero_grad()
+    for step_idx, batch in enumerate(loader):
         images = batch['image'].to(device)
         scribble = batch['scribble'].to(device)
 
-        optimizer.zero_grad()
         with torch.amp.autocast('cuda', enabled=use_amp):
             output = model(images, scribble=scribble)
             loss, ld = criterion(output, scribble, epoch)
+            loss = loss / accum_steps  # scale for accumulation
 
         if use_amp:
             scaler.scale(loss).backward()
-            scaler.unscale_(optimizer)
-            torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
-            scaler.step(optimizer)
-            scaler.update()
         else:
             loss.backward()
-            torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
-            optimizer.step()
 
-        total_loss += loss.item()
+        # Only update weights every accum_steps batches
+        if (step_idx + 1) % accum_steps == 0 or (step_idx + 1) == len(loader):
+            if use_amp:
+                scaler.unscale_(optimizer)
+                torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+                scaler.step(optimizer)
+                scaler.update()
+            else:
+                torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+                optimizer.step()
+            optimizer.zero_grad()
+            global_step += 1
+
+        scaled_loss = loss.item() * accum_steps  # restore unscaled value for logging
+        total_loss += scaled_loss
         for k, v in ld.items():
             loss_comp[k] = loss_comp.get(k, 0.0) + v
         logger.log_loss(ld, global_step, prefix='train')
-        global_step += 1
 
     n = len(loader)
     return total_loss / max(n, 1), {k: v / max(n, 1) for k, v in loss_comp.items()}, global_step
 
 
 def train_one_epoch_fullsup(model, loader, ce_loss, optimizer, epoch, device,
-                            logger, global_step, scaler=None):
+                            logger, global_step, scaler=None, accum_steps=1):
     """Train with full supervision (standard CE on all pixels)."""
     model.train()
     total_loss = 0.0
     use_amp = scaler is not None
 
-    for batch in loader:
+    optimizer.zero_grad()
+    for step_idx, batch in enumerate(loader):
         images = batch['image'].to(device)
         labels = batch['label'].to(device)
 
-        optimizer.zero_grad()
         with torch.amp.autocast('cuda', enabled=use_amp):
             output = model(images)
             pred = output['pred_h']
-            loss = ce_loss(pred, labels)
+            loss = ce_loss(pred, labels) / accum_steps
 
         if use_amp:
             scaler.scale(loss).backward()
-            scaler.unscale_(optimizer)
-            torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
-            scaler.step(optimizer)
-            scaler.update()
         else:
             loss.backward()
-            torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
-            optimizer.step()
 
-        total_loss += loss.item()
-        logger.log_scalar('train/L_ce', loss.item(), global_step)
-        global_step += 1
+        if (step_idx + 1) % accum_steps == 0 or (step_idx + 1) == len(loader):
+            if use_amp:
+                scaler.unscale_(optimizer)
+                torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+                scaler.step(optimizer)
+                scaler.update()
+            else:
+                torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+                optimizer.step()
+            optimizer.zero_grad()
+            global_step += 1
+
+        scaled_loss = loss.item() * accum_steps
+        total_loss += scaled_loss
+        logger.log_scalar('train/L_ce', scaled_loss, global_step)
 
     n = len(loader)
     return total_loss / max(n, 1), {'L_ce': total_loss / max(n, 1)}, global_step
@@ -344,6 +358,8 @@ def main():
     parser.add_argument('--suffix', type=str, default='')
     parser.add_argument('--resume', type=str, default=None)
     parser.add_argument('--gpu', type=int, default=0)
+    parser.add_argument('--verify_epochs', type=int, default=None,
+                        help='Run only N epochs for verification (overrides config total_epochs)')
     args = parser.parse_args()
 
     if args.gpu >= 0:
@@ -390,13 +406,32 @@ def main():
         loss_cfg = cfg['loss'].copy()
         if abl_cfg and 'rampup_epochs' in abl_cfg:
             loss_cfg['rampup_epochs'] = abl_cfg['rampup_epochs']
+        # Class weights: up-weight small/hard organs based on Dice analysis
+        # WORD class indices: 0=bg,1=liver,2=spleen,3=L_kidney,4=R_kidney,
+        # 5=stomach,6=gallbladder,7=esophagus,8=pancreas,9=duodenum,
+        # 10=colon,11=intestine,12=adrenal,13=rectum,14=bladder,15-16=femur
+        num_cls = cfg['model']['num_classes']
+        cw = torch.ones(num_cls)
+        cw[7]  = 10.0  # esophagus  (Dice <1%, pixel ratio 0.28%)
+        cw[12] = 10.0  # adrenal    (Dice 27%, pixel ratio 0.36%)
+        cw[6]  = 3.0   # gallbladder (Dice 69%, pixel ratio 0.77%)
+        cw[8]  = 2.5   # pancreas   (Dice 69%, pixel ratio 1.64%)
+        cw[9]  = 2.0   # duodenum   (Dice 57%, pixel ratio 1.27%)
+        cw[13] = 2.0   # rectum     (Dice 68%, pixel ratio 1.07%)
+
         criterion = TotalLoss(
-            num_classes=cfg['model']['num_classes'],
+            num_classes=num_cls,
             ignore_index=cfg['data'].get('ignore_index', 255),
             lambda_pseudo_max=loss_cfg.get('lambda_pseudo_max', 0.5),
             lambda_consist=loss_cfg.get('lambda_consist', 0.5),
             rampup_epochs=loss_cfg.get('rampup_epochs', 50),
-            confidence_threshold=loss_cfg.get('confidence_threshold', 0.8),
+            confidence_threshold=loss_cfg.get('confidence_threshold', 0.65),
+            consist_low=loss_cfg.get('consist_low', 0.2),
+            consist_high=loss_cfg.get('consist_high', 0.8),
+            class_weights=cw,
+            pseudo_conf_low=loss_cfg.get('pseudo_conf_low', 0.6),
+            pseudo_conf_high=loss_cfg.get('pseudo_conf_high', 0.8),
+            pseudo_soft_weight=loss_cfg.get('pseudo_soft_weight', 0.5),
         )
 
     optimizer, scheduler = build_optimizer_scheduler(model, cfg)
@@ -406,6 +441,10 @@ def main():
     scaler = torch.amp.GradScaler('cuda') if use_amp else None
     if use_amp:
         print("AMP (mixed precision) enabled")
+
+    accum_steps = tc.get('gradient_accumulation_steps', 1)
+    if accum_steps > 1:
+        print(f"Gradient accumulation: {accum_steps} steps (effective batch = {tc['batch_size'] * accum_steps})")
 
     # Experiment directory with readable timestamp naming
     exp_name = args.model
@@ -431,7 +470,9 @@ def main():
         global_step = ckpt.get('global_step', 0)
         print(f"Resumed from epoch {start_epoch}, best Dice: {best_dice:.4f}")
 
-    total_epochs = tc['total_epochs']
+    total_epochs = args.verify_epochs if args.verify_epochs is not None else tc['total_epochs']
+    if args.verify_epochs is not None:
+        print(f"[Verify mode] Running {total_epochs} epochs only")
     save_every = cfg['checkpoint'].get('save_every', 10)
     patience = cfg['checkpoint'].get('early_stopping_patience', 0)
     num_classes = cfg['model']['num_classes']
@@ -448,10 +489,12 @@ def main():
 
         if sup_mode == 'full':
             avg_loss, lc, global_step = train_one_epoch_fullsup(
-                model, train_loader, ce_loss, optimizer, epoch, device, logger, global_step, scaler)
+                model, train_loader, ce_loss, optimizer, epoch, device, logger, global_step, scaler,
+                accum_steps=accum_steps)
         else:
             avg_loss, lc, global_step = train_one_epoch_scribble(
-                model, train_loader, criterion, optimizer, epoch, device, logger, global_step, scaler)
+                model, train_loader, criterion, optimizer, epoch, device, logger, global_step, scaler,
+                accum_steps=accum_steps)
             if (epoch + 1) % 10 == 0:
                 _debug_alp_uem(model, train_loader, device, epoch)
 
