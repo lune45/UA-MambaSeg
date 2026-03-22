@@ -75,9 +75,23 @@ class AffinityLabelPropagation(nn.Module):
             h, w = alp_size, alp_size
         N = h * w
 
+        # Dilate tiny-organ scribbles before downsampling so they survive at ALP resolution.
+        # Esophagus/adrenal are 3-8px at 256×256; nearest-neighbour to 48×48 often wipes them.
+        # max_pool2d with kernel=9 expands each scribble pixel by 4px in each direction,
+        # guaranteeing presence at 48×48 (256/48 ≈ 5.3× scale).  We only fill ignore_index
+        # pixels so that nearby organ boundaries are not overwritten.
+        TINY_ORGANS = [7, 12]  # esophagus, adrenal
+        scr_for_alp = scribble_labels.clone()
+        for oid in TINY_ORGANS:
+            oid_mask = (scr_for_alp == oid).float().unsqueeze(1)  # [B,1,H,W]
+            if oid_mask.sum() > 0:
+                dilated = F.max_pool2d(oid_mask, kernel_size=9, stride=1, padding=4)
+                fill = (dilated.squeeze(1) > 0) & (scr_for_alp == self.ignore_index)
+                scr_for_alp[fill] = oid
+
         # Downsample scribble to ALP resolution
         scribble_down = F.interpolate(
-            scribble_labels.unsqueeze(1).float(),
+            scr_for_alp.unsqueeze(1).float(),
             size=(h, w),
             mode='nearest',
         ).squeeze(1).long()  # [B, h, w]
@@ -132,8 +146,8 @@ class AffinityLabelPropagation(nn.Module):
         # Cast model_pred to float32 and sanitize NaN/inf.
         model_pred_fp32 = model_pred.float().nan_to_num(nan=1.0 / self.num_classes, posinf=1.0, neginf=0.0)
 
-        # Bypass ALP for esophagus(7) and adrenal(12): use model prediction directly
-        propagated[:, 7, :, :] = model_pred_fp32[:, 7, :, :]
+        # Adrenal(12): ALP at 48×48 still unreliable for this tiny organ; use model pred.
+        # Esophagus(7): restored to ALP propagation (scribble dilation above preserves signal).
         propagated[:, 12, :, :] = model_pred_fp32[:, 12, :, :]
 
         # Cap confidence so propagation contributes >= (1 - conf_cap) weight WHERE it has signal.

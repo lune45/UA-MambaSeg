@@ -122,6 +122,13 @@ class TotalLoss(nn.Module):
             weight_map[high_mask] = conf_det[high_mask]
             weight_map[mid_mask] = conf_det[mid_mask] * self.pseudo_soft_weight
 
+            # For tiny organs (esophagus=7, adrenal=12) also admit low-confidence pixels
+            # (conf in [0.3, pseudo_conf_low]) with a small soft weight = conf * 0.2.
+            TINY_CONF_LOW = 0.3
+            tiny_mask = (pseudo_target == 7) | (pseudo_target == 12)
+            extra_tiny = tiny_mask & (conf_det > TINY_CONF_LOW) & (conf_det <= self.pseudo_conf_low)
+            weight_map[extra_tiny] = conf_det[extra_tiny] * 0.2
+
             l_pseudo_h = self.weighted_ce(pred_h, pseudo_target, weight_map)
             l_pseudo_d = (self.weighted_ce(pred_d, pseudo_target, weight_map)
                           if has_dual else torch.tensor(0.0, device=pred_h.device))

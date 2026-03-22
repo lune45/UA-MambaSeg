@@ -246,7 +246,7 @@ def get_train_transforms(cfg: dict) -> Compose:
 
     aug_cfg = cfg.get('augmentation', cfg)
 
-    transforms.append(SmallOrganZoomIn(organ_ids=[7], zoom_prob=0.7, zoom_scale=(1.8, 2.5)))
+    transforms.append(SmallOrganZoomIn(organ_ids=[7, 12], zoom_prob=0.7, zoom_scale=(1.8, 2.5)))
 
     if aug_cfg.get('random_flip', True):
         transforms.append(RandomFlip(p=0.5))

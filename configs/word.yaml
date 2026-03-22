@@ -50,5 +50,5 @@ data:
 checkpoint:
   save_dir: ./checkpoints/word
   save_every: 10
-  early_stopping_patience: 40
+  early_stopping_patience: 60
   log_dir: ./logs/word
