@@ -1,0 +1,38 @@
+Device: cuda
+Model: ua_mambaseg | Params: 30.27M | Supervision: scribble
+[WORDDatasetH5] train: 100 vols, 20115 slices (lazy)
+[WORDDatasetH5] Scanning for small-organ slices (esophagus=7, adrenal=12)...
+[WORDDatasetH5] Esophagus slices: 2608 → 15648 (×6)
+[WORDDatasetH5] Adrenal-only slices: 1511 → 6044 (×4)
+[WORDDatasetH5] Total train samples: 37688
+[WORDDatasetH5] val: 20 vols, 4103 slices (lazy)
+Train: 37688 samples | Val: 4103 samples
+AMP (mixed precision) enabled
+Gradient accumulation: 2 steps (effective batch = 16)
+/hy-tmp/uamambaseg_env/lib/python3.10/site-packages/torch/optim/lr_scheduler.py:224: UserWarning: Detected call of `lr_scheduler.step()` before `optimizer.step()`. In PyTorch 1.1.0 and later, you should call them in the opposite order: `optimizer.step()` before `lr_scheduler.step()`.  Failure to do this will result in PyTorch skipping the first value of the learning rate schedule. See more details at https://pytorch.org/docs/stable/optim.html#how-to-adjust-learning-rate
+  warnings.warn(
+/hy-tmp/uamambaseg_env/lib/python3.10/site-packages/torch/optim/lr_scheduler.py:240: UserWarning: The epoch parameter in `scheduler.step()` was not necessary and is being deprecated where possible. Please use `scheduler.step()` to step the scheduler. During the deprecation, if epoch is different from None, the closed form is used instead of the new chainable form, where available. Please open an issue if you are unable to replicate your use case: https://github.com/pytorch/pytorch/issues/new/choose.
+  warnings.warn(EPOCH_DEPRECATION_WARNING, UserWarning)
+Resumed from epoch 40, best Dice: 0.6402, LR after fast-forward: 7.52e-05
+
+============================================================
+Training 0325_1404_ua_mambaseg for 200 epochs
+Early stopping patience: 40 epochs
+============================================================
+
+[PixelRange E41] min=-2.007 max=3.877 mean=0.399 (expected ≈ -3~3 for volume Z-score only)
+[ALP] affinity mean=0.000434 std=0.001112 max=0.0476 (uniform_baseline=0.000434)
+[41/200] Loss: 0.3282 | L_total: 0.3282 | L_sup: 0.2045 | L_pseudo: 0.3687 | L_consist: 0.0366 | L_diverse: -0.0273 | rampup: 0.4000 | conf_mask_ratio: 0.0784 | divergence: 0.0066 | Dice: 0.6304 | LR: 7.49e-05 | GPU: 12653MB | 1751s
+[PixelRange E42] min=-1.482 max=7.158 mean=0.247 (expected ≈ -3~3 for volume Z-score only)
+[42/200] Loss: 0.3254 | L_total: 0.3254 | L_sup: 0.1995 | L_pseudo: 0.3655 | L_consist: 0.0373 | L_diverse: -0.0280 | rampup: 0.4100 | conf_mask_ratio: 0.0767 | divergence: 0.0065 | Dice: 0.6227 | LR: 7.46e-05 | GPU: 12653MB | 1751s
+[PixelRange E43] min=-2.378 max=4.096 mean=0.070 (expected ≈ -3~3 for volume Z-score only)
+[ALP] affinity mean=0.000434 std=0.001041 max=0.0536 (uniform_baseline=0.000434)
+[43/200] Loss: 0.3281 | L_total: 0.3281 | L_sup: 0.1998 | L_pseudo: 0.3636 | L_consist: 0.0381 | L_diverse: -0.0283 | rampup: 0.4200 | conf_mask_ratio: 0.0757 | divergence: 0.0065 | Dice: 0.6229 | LR: 7.43e-05 | GPU: 12653MB | 1746s
+[PixelRange E44] min=-1.821 max=7.187 mean=0.250 (expected ≈ -3~3 for volume Z-score only)
+[44/200] Loss: 0.3300 | L_total: 0.3300 | L_sup: 0.1992 | L_pseudo: 0.3637 | L_consist: 0.0385 | L_diverse: -0.0285 | rampup: 0.4300 | conf_mask_ratio: 0.0751 | divergence: 0.0065 | Dice: 0.6321 | LR: 7.39e-05 | GPU: 12653MB | 1749s
+[PixelRange E45] min=-1.953 max=4.410 mean=0.156 (expected ≈ -3~3 for volume Z-score only)
+[ALP] affinity mean=0.000434 std=0.001063 max=0.0541 (uniform_baseline=0.000434)
+[45/200] Loss: 0.3322 | L_total: 0.3322 | L_sup: 0.1996 | L_pseudo: 0.3613 | L_consist: 0.0387 | L_diverse: -0.0287 | rampup: 0.4400 | conf_mask_ratio: 0.0738 | divergence: 0.0064 | Dice: 0.6287 | LR: 7.36e-05 | GPU: 12654MB | 1754s
+[PixelRange E46] min=-2.187 max=4.163 mean=0.110 (expected ≈ -3~3 for volume Z-score only)
+[46/200] Loss: 0.3865 | L_total: 0.3865 | L_sup: 0.2491 | L_pseudo: 0.3794 | L_consist: 0.0363 | L_diverse: -0.0272 | rampup: 0.4500 | conf_mask_ratio: 0.0781 | divergence: 0.0066 | Dice: 0.6349 | LR: 7.32e-05 | GPU: 12654MB | 1760s
+[PixelRange E47] min=-1.557 max=3.457 mean=0.371 (expected ≈ -3~3 for volume Z-score only)

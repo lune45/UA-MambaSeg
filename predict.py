@@ -60,11 +60,14 @@ def main():
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 
     model_cfg = cfg['model']
+    # 与 train.py / evaluate.py 一致（默认 dual_branch=True）
     model = UAMambaSeg(
         in_channels=1,
         num_classes=model_cfg['num_classes'],
         encoder_channels=model_cfg['encoder_channels'],
-        dual_branch=False,
+        drop_rate=model_cfg.get('drop_rate', 0.1),
+        affinity_temperature=cfg['loss'].get('affinity_temperature', 0.1),
+        ignore_index=cfg['data'].get('ignore_index', 255),
     )
 
     ckpt = torch.load(args.checkpoint, map_location=device)

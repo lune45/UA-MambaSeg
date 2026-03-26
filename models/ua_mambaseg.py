@@ -3,10 +3,10 @@ UA-MambaSeg: Uncertainty-Aware Diverse-Scan Mamba for
 Scribble-Supervised Medical Image Segmentation.
 
 Dual-branch Student-Teacher architecture:
-    - Branch-H (Student): HV scan VMamba encoder → shared decoder
-    - Branch-D (Teacher): DA scan VMamba encoder → shared decoder
+    - Branch-H (Student): HV scan VMamba encoder → decoder_h
+    - Branch-D (Teacher): DA scan VMamba encoder → decoder_d
 
-At inference, only Branch-H is used. Both branches share the same decoder.
+At inference, only Branch-H (encoder_h + decoder_h) is used.
 UEM estimates uncertainty from dual-branch disagreement.
 ALP propagates scribble labels using affinity and uncertainty weighting.
 """
@@ -82,11 +82,16 @@ class UAMambaSeg(nn.Module):
                 drop_rate=drop_rate,
             )
 
-        # Shared decoder
-        self.decoder = UNetDecoder(
+        # Independent decoders (separate weights → diverse predictions → meaningful L_consist)
+        self.decoder_h = UNetDecoder(
             encoder_channels=encoder_channels,
             num_classes=num_classes,
         )
+        if dual_branch:
+            self.decoder_d = UNetDecoder(
+                encoder_channels=encoder_channels,
+                num_classes=num_classes,
+            )
 
         # Uncertainty estimation module
         if use_uem and dual_branch:
@@ -126,7 +131,7 @@ class UAMambaSeg(nn.Module):
         """
         # Branch-H (Student)
         enc_h = self.encoder_h(x)
-        dec_h = self.decoder(enc_h['features'])
+        dec_h = self.decoder_h(enc_h['features'])
         pred_h = dec_h['pred']
         prob_h = F.softmax(pred_h, dim=1)
 
@@ -144,7 +149,7 @@ class UAMambaSeg(nn.Module):
 
         # Branch-D (Teacher)
         enc_d = self.encoder_d(x)
-        dec_d = self.decoder(enc_d['features'])
+        dec_d = self.decoder_d(enc_d['features'])
         pred_d = dec_d['pred']
         prob_d = F.softmax(pred_d, dim=1)
 
@@ -195,7 +200,7 @@ class UAMambaSeg(nn.Module):
         self.eval()
         with torch.no_grad():
             enc_h = self.encoder_h(x)
-            dec_h = self.decoder(enc_h['features'])
+            dec_h = self.decoder_h(enc_h['features'])
             pred = dec_h['pred']
             return pred.argmax(dim=1)
 
@@ -211,5 +216,5 @@ class UAMambaSeg(nn.Module):
         self.eval()
         with torch.no_grad():
             enc_h = self.encoder_h(x)
-            dec_h = self.decoder(enc_h['features'])
+            dec_h = self.decoder_h(enc_h['features'])
             return F.softmax(dec_h['pred'], dim=1)

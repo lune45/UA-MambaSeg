@@ -213,9 +213,17 @@ def train_one_epoch_scribble(model, loader, criterion, optimizer, epoch, device,
     use_amp = scaler is not None
 
     optimizer.zero_grad()
+    _printed_pixel_range = False
     for step_idx, batch in enumerate(loader):
         images = batch['image'].to(device)
         scribble = batch['scribble'].to(device)
+
+        # Print pixel value range for first batch of first epoch of this run
+        if not _printed_pixel_range and step_idx == 0:
+            mn, mx, mu = images.min().item(), images.max().item(), images.mean().item()
+            print(f"[PixelRange E{epoch+1}] min={mn:.3f} max={mx:.3f} mean={mu:.3f} "
+                  f"(expected ≈ -3~3 for volume Z-score only)")
+            _printed_pixel_range = True
 
         with torch.amp.autocast('cuda', enabled=use_amp):
             output = model(images, scribble=scribble)
@@ -244,6 +252,14 @@ def train_one_epoch_scribble(model, loader, criterion, optimizer, epoch, device,
         total_loss += scaled_loss
         for k, v in ld.items():
             loss_comp[k] = loss_comp.get(k, 0.0) + v
+
+        # Track branch prediction divergence
+        if 'prob_d' in output:
+            with torch.no_grad():
+                div = (output['prob_h'] - output['prob_d']).abs().mean().item()
+                ld['divergence'] = div
+                loss_comp['divergence'] = loss_comp.get('divergence', 0.0) + div
+
         logger.log_loss(ld, global_step, prefix='train')
 
     n = len(loader)
@@ -412,12 +428,11 @@ def main():
         # 10=colon,11=intestine,12=adrenal,13=rectum,14=bladder,15-16=femur
         num_cls = cfg['model']['num_classes']
         cw = torch.ones(num_cls)
-        cw[7]  = 10.0  # esophagus  (Dice <1%, pixel ratio 0.28%)
-        cw[12] = 10.0  # adrenal    (Dice 27%, pixel ratio 0.36%)
-        cw[6]  = 3.0   # gallbladder (Dice 69%, pixel ratio 0.77%)
-        cw[8]  = 2.5   # pancreas   (Dice 69%, pixel ratio 1.64%)
-        cw[9]  = 2.0   # duodenum   (Dice 57%, pixel ratio 1.27%)
-        cw[13] = 2.0   # rectum     (Dice 68%, pixel ratio 1.07%)
+        cw[7]  = 10.0  # esophagus  (Dice 11.8%)
+        cw[12] = 8.0   # adrenal    (Dice 1.4%)
+        cw[6]  = 3.0   # gallbladder (Dice 60.3%)
+        cw[8]  = 2.5   # pancreas   (Dice 64.5%)
+        cw[9]  = 2.0   # duodenum   (Dice 54.0%)
 
         criterion = TotalLoss(
             num_classes=num_cls,
@@ -462,13 +477,16 @@ def main():
     # Resume
     start_epoch, best_dice, global_step = 0, 0.0, 0
     if args.resume and os.path.exists(args.resume):
-        ckpt = torch.load(args.resume, map_location=device)
+        ckpt = torch.load(args.resume, map_location=device, weights_only=False)
         model.load_state_dict(ckpt['model_state_dict'])
         optimizer.load_state_dict(ckpt['optimizer_state_dict'])
+        if 'scheduler_state_dict' in ckpt:
+            scheduler.load_state_dict(ckpt['scheduler_state_dict'])
         start_epoch = ckpt['epoch'] + 1
         best_dice = ckpt.get('best_dice', 0.0)
         global_step = ckpt.get('global_step', 0)
-        print(f"Resumed from epoch {start_epoch}, best Dice: {best_dice:.4f}")
+        print(f"Resumed from epoch {start_epoch}, best Dice: {best_dice:.4f}, "
+              f"LR: {optimizer.param_groups[0]['lr']:.2e}")
 
     total_epochs = args.verify_epochs if args.verify_epochs is not None else tc['total_epochs']
     if args.verify_epochs is not None:
@@ -506,9 +524,11 @@ def main():
         logger.log_scalar('val/mean_dice', val_dice, epoch)
 
         elapsed = time.time() - t0
+        # Peak GPU memory (MB)
+        peak_mem = torch.cuda.max_memory_allocated() / (1024**2) if torch.cuda.is_available() else 0
         lc_str = ' | '.join(f'{k}: {v:.4f}' for k, v in lc.items() if isinstance(v, float))
         print(f"[{epoch+1}/{total_epochs}] Loss: {avg_loss:.4f} | {lc_str} | "
-              f"Dice: {val_dice:.4f} | LR: {lr:.2e} | {elapsed:.0f}s")
+              f"Dice: {val_dice:.4f} | LR: {lr:.2e} | GPU: {peak_mem:.0f}MB | {elapsed:.0f}s")
 
         if val_dice > best_dice:
             best_dice = val_dice
@@ -516,6 +536,7 @@ def main():
             torch.save({
                 'epoch': epoch, 'model_state_dict': model.state_dict(),
                 'optimizer_state_dict': optimizer.state_dict(),
+                'scheduler_state_dict': scheduler.state_dict(),
                 'best_dice': best_dice, 'global_step': global_step,
                 'config': cfg, 'model_name': args.model,
             }, os.path.join(ckpt_dir, 'best_model.pth'))
@@ -527,6 +548,7 @@ def main():
             torch.save({
                 'epoch': epoch, 'model_state_dict': model.state_dict(),
                 'optimizer_state_dict': optimizer.state_dict(),
+                'scheduler_state_dict': scheduler.state_dict(),
                 'best_dice': best_dice, 'global_step': global_step,
                 'config': cfg, 'model_name': args.model,
             }, os.path.join(ckpt_dir, f'epoch_{epoch+1}.pth'))
@@ -538,6 +560,7 @@ def main():
     torch.save({
         'epoch': total_epochs - 1, 'model_state_dict': model.state_dict(),
         'optimizer_state_dict': optimizer.state_dict(),
+        'scheduler_state_dict': scheduler.state_dict(),
         'best_dice': best_dice, 'global_step': global_step,
         'config': cfg, 'model_name': args.model,
     }, os.path.join(ckpt_dir, 'final_model.pth'))

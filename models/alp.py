@@ -146,8 +146,8 @@ class AffinityLabelPropagation(nn.Module):
         # Cast model_pred to float32 and sanitize NaN/inf.
         model_pred_fp32 = model_pred.float().nan_to_num(nan=1.0 / self.num_classes, posinf=1.0, neginf=0.0)
 
-        # Adrenal(12): ALP at 48×48 still unreliable for this tiny organ; use model pred.
-        # Esophagus(7): restored to ALP propagation (scribble dilation above preserves signal).
+        # Esophagus(7) & Adrenal(12): ALP at 48×48 unreliable; use model pred directly.
+        propagated[:, 7, :, :] = model_pred_fp32[:, 7, :, :]
         propagated[:, 12, :, :] = model_pred_fp32[:, 12, :, :]
 
         # Cap confidence so propagation contributes >= (1 - conf_cap) weight WHERE it has signal.

@@ -5,6 +5,7 @@ Components:
     1. L_sup:     Partial CE on scribble-annotated pixels (both branches)
     2. L_pseudo:  Confidence-weighted CE on pseudo-label pixels (both branches)
     3. L_consist: MSE consistency between branches on uncertain regions
+    4. L_diverse: Negative MSE in low-confidence regions (encourages branch divergence)
 
 Progressive scheduling:
     - rampup coefficient linearly increases from 0 to 1 over rampup_epochs
@@ -136,6 +137,7 @@ class TotalLoss(nn.Module):
 
         # 3. Consistency loss on uncertain regions (where branches should converge)
         l_consist = torch.tensor(0.0, device=pred_h.device)
+        l_diverse = torch.tensor(0.0, device=pred_h.device)
         conf_mask_ratio = 0.0
         if has_dual:
             prob_h = model_output['prob_h']
@@ -147,16 +149,27 @@ class TotalLoss(nn.Module):
             mse = mse.mean(dim=1)  # average over classes: [B, H, W]
             l_consist = (mse * conf_mask).sum() / conf_mask.sum().clamp(min=1.0)
 
+            # 4. L_diverse: push branches apart in low-confidence (highly uncertain) regions.
+            # Minimizing -MSE there counteracts L_consist's collapsing effect.
+            uncertain_mask = (confidence < 0.6).float().detach()
+            masked_count = uncertain_mask.sum().clamp(min=1.0)
+            diff = (prob_h - prob_d.detach()).pow(2).mean(dim=1)  # [B, H, W]
+            l_diverse = -(diff * uncertain_mask).sum() / masked_count
+
         # Progressive weighting
         rampup = self._get_rampup(epoch)
 
-        total = l_sup + rampup * self.lambda_pseudo_max * l_pseudo + self.lambda_consist * l_consist
+        total = (l_sup
+                 + rampup * self.lambda_pseudo_max * l_pseudo
+                 + self.lambda_consist * l_consist
+                 + 0.05 * l_diverse)
 
         loss_dict = {
             'L_total': total.item(),
             'L_sup': l_sup.item(),
             'L_pseudo': l_pseudo.item(),
             'L_consist': l_consist.item(),
+            'L_diverse': l_diverse.item(),
             'rampup': rampup,
             'conf_mask_ratio': conf_mask_ratio,
         }

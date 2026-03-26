@@ -303,6 +303,11 @@ cat results/word/ablation/results_table.csv
 | 可视化对比图 | `results/word/*/visualizations/` | Figure |
 | 训练曲线 | TensorBoard `experiments/word/*/logs/` | Figure |
 
+## 毕设终版与仓库快照
+
+最后一轮训练相关的代码说明、随附日志与评估目录见 **[FINAL_RUN.md](./FINAL_RUN.md)**。  
+模型权重（`*.pth`）与 `experiments/` 默认不纳入版本控制，见 `.gitignore`。
+
 ## 引用
 
 如果本项目对你有帮助，请引用：

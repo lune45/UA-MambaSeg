@@ -223,6 +223,10 @@ class Resize:
 
     def __call__(self, image, label, scribble):
         h, w = self.target_size
+        ih = image.shape[-2] if image.ndim >= 2 else image.shape[0]
+        iw = image.shape[-1]
+        if ih == h and iw == w:
+            return image, label, scribble  # H5 already 256×256 → skip redundant resize
         image = cv2.resize(image, (w, h), interpolation=cv2.INTER_LINEAR)
         label = cv2.resize(label.astype(np.float32), (w, h),
                            interpolation=cv2.INTER_NEAREST).astype(label.dtype)
@@ -259,14 +263,14 @@ def get_train_transforms(cfg: dict) -> Compose:
     if aug_cfg.get('elastic_deform', False):
         elastic_p = aug_cfg.get('elastic_prob', 0.3)
         transforms.append(ElasticDeform(p=elastic_p))
-    if aug_cfg.get('normalize', True):
-        transforms.append(Normalize())
+    # Online per-slice Normalize removed: H5 already has volume-level Z-score (mean≈0, std≈1).
+    # Double normalization distorts contrast; single volume-level Z-score is sufficient.
 
     return Compose(transforms)
 
 
 def get_val_transforms(cfg: dict) -> Compose:
-    """Build validation/test transform pipeline (resize + normalize only).
+    """Build validation/test transform pipeline (resize only; H5 already Z-score normalized).
 
     Args:
         cfg: Config dict.
@@ -277,9 +281,6 @@ def get_val_transforms(cfg: dict) -> Compose:
     transforms = []
     input_size = cfg.get('input_size', [256, 256])
     transforms.append(Resize(tuple(input_size)))
-
-    aug_cfg = cfg.get('augmentation', cfg)
-    if aug_cfg.get('normalize', True):
-        transforms.append(Normalize())
+    # No online Normalize: H5 preprocessed with volume-level Z-score.
 
     return Compose(transforms)
